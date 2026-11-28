@@ -304,13 +304,16 @@ public class CommandHandler
                 }
 
                 StreamId streamId;
-                if (entryId == "*")
+                if (entryId.EndsWith("-*"))
                 {
-                    streamId = GenerateStreamId();
+                    long timeStamp = ParseStreamId(entryId).TimeStamp;
+                    streamId = GenerateIdForTimeStamp(stream, timeStamp);
                 }
                 else
                 {
                     streamId = ParseStreamId(entryId);
+                    // ValidateStreamID(streamId, stream);
+                    // remove the following check
                     if (streamId is { TimeStamp: 0, Sequence: 0 })
                     {
                         return RespWriter.Error(
@@ -338,6 +341,20 @@ public class CommandHandler
             default:
                 return RespWriter.NullBulkString();
         }
+    }
+    private static StreamId GenerateIdForTimeStamp(RedisStream stream, long timestamp)
+    {
+        var entriesWithSameTimestamp = stream.Entries
+            .Where(e => e.Id.TimeStamp == timestamp)
+            .ToList();
+        
+        if (entriesWithSameTimestamp.Count == 0)
+        {
+            return new StreamId(timestamp, 0);
+        }
+
+        long nextSequence = entriesWithSameTimestamp.Max(e => e.Id.Sequence) + 1;
+        return new StreamId(timestamp, nextSequence);
     }
 
     private RedisList GetOrCreateList(string listKey)
