@@ -57,110 +57,76 @@ public class CommandHandler
             {
                 var (key, values) = GetKeyAndValues(command);
 
-                int initialLength = 0;
+                int existingLength = _store.TryGetValue(key, out var existingValue) &&
+                                     existingValue is RedisList existingList
+                    ? existingList.Values.Count
+                    : 0;
 
-                if (_store.TryGetValue(key, out var existingValue) &&
-                    existingValue is RedisList existingList)
-                {
-                    initialLength = existingList.Values.Count;
-                }
-
-                int finalLength = initialLength + values.Length;
-
+                int delivered = 0;
                 if (_waitingQueue.TryGetValue(key, out var waiters))
                 {
-                    int index = 0;
-
-                    while (index < values.Length &&
+                    while (delivered < values.Length &&
                            waiters.TryDequeue(out var waiter))
                     {
                         if (waiter.Tcs.Task.IsCompleted)
                         {
-                            Console.WriteLine($"Waiter task already completed. Skipping.");
                             continue;
                         }
-                        if (!waiter.Tcs.TrySetResult((key, values[index])))
+
+                        if (waiter.Tcs.TrySetResult((key, values[delivered])))
                         {
-                            continue;
+                            delivered++;
                         }
-                        // waiter.Tcs.SetResult(
-                        //     (key, values[index]));
-
-                        index++;
                     }
-
-                    values = values.Skip(index).ToArray();
                 }
 
-                // fill the remaining list
-                if (values.Length > 0)
+                // suppose we have 5 values to push, and 3 waiters. Then we will deliver 3 values to the waiters, and the remaining 2 values will be added to the list.
+                var remainingValues = values.Skip(delivered).ToArray();
+                if (remainingValues.Length > 0)
                 {
                     RedisList list = GetOrCreateList(key);
-                    list.Values.AddRange(values);
+                    list.Values.AddRange(remainingValues);
                 }
 
-                return RespWriter.Integer(finalLength);
+                return RespWriter.Integer(existingLength + remainingValues.Length);
             }
 
             case "LPUSH":
             {
                 var (key, values) = GetKeyAndValues(command);
 
+                int existingLength = _store.TryGetValue(key, out var existingValue) &&
+                                     existingValue is RedisList existingList
+                    ? existingList.Values.Count
+                    : 0;
+
+                int delivered = 0;
                 if (_waitingQueue.TryGetValue(key, out var waiters))
                 {
-                    int remaining = values.Length;
-                    Console.WriteLine($"Queue count before loop: {waiters.Count}");
-
-                    while (remaining > 0 &&
-                           waiters.TryDequeue(out var waiter))
+                    for (int index = values.Length - 1;
+                         index >= 0 && waiters.TryDequeue(out var waiter);
+                         index--)
                     {
-
-                        Console.WriteLine(
-                            $"Dequeued waiter. Remaining={remaining}. QueueCount={waiters.Count}");
-                        
-                        try
+                        if (waiter.Tcs.Task.IsCompleted)
                         {
-                            Console.WriteLine($"Before SetResult");
-                            if (waiter.Tcs.Task.IsCompleted)
-                            {
-                                Console.WriteLine($"Waiter task already completed. Skipping.");
-                                continue;
-                            }
-                            remaining--;
-                            if (!waiter.Tcs.TrySetResult((key, values[remaining])))
-                            {
-                                continue;
-                            }
-                            // waiter.Tcs.SetResult(
-                            //     (key, values[remaining]));
-
-                            Console.WriteLine($"After SetResult");
-                        }
-                        catch (Exception ex)
-                        {
-                            Console.WriteLine(ex);
+                            continue;
                         }
 
-                        Console.WriteLine(
-                            $"SetResult completed for {values[remaining]}");
+                        if (waiter.Tcs.TrySetResult((key, values[index])))
+                        {
+                            delivered++;
+                        }
                     }
-
-                    values = values.Take(remaining).ToArray();
                 }
 
-                if (values.Length == 0)
+                var remainingValues = values.Take(values.Length - delivered).ToArray();
+                if (remainingValues.Length > 0)
                 {
-                    return RespWriter.Integer(0);
+                    RedisList list = GetOrCreateList(key);
+                    list.Values.InsertRange(0, remainingValues);
                 }
 
-                RedisList list = GetOrCreateList(key);
-
-                foreach (var value in values)
-                {
-                    list.Values.Insert(0, value);
-                }
-
-                return RespWriter.Integer(list.Values.Count);
+                return RespWriter.Integer(existingLength + remainingValues.Length);
             }
 
             case "LRANGE":
@@ -235,7 +201,7 @@ public class CommandHandler
                     : 0;
 
                 Console.WriteLine(
-                    $"BLPOP received for key={command.Arguments[0]}");
+                    $"BLPOP received for key={key}");
 
                 // no value available block
                 var waitingClient = new WaitingClient(
@@ -287,6 +253,7 @@ public class CommandHandler
                     return RespWriter.Array([result.Key, result.Value]);
                 }
 
+                // Timeout occurred, remove the waiter and return null array.
                 RemoveWaiter(key, waitingClient);
                 waitingClient.Tcs.TrySetCanceled();
                 return RespWriter.NullArray();
