@@ -318,7 +318,7 @@ public class CommandHandler
                     }
                     if (stream.Entries.Any(e => e.Id.CompareTo(streamId) >= 0))
                     {
-                        return RespWriter.Error("ERR The ID specified in XADD must be greater than the last entry ID in the stream");
+                        return RespWriter.Error("ERR The ID specified in XADD is equal or smaller than the target stream top item");
                     }
                 }
                 
