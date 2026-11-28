@@ -261,6 +261,16 @@ public class CommandHandler
                 waitingClient.Tcs.TrySetCanceled();
                 return RespWriter.NullArray();
             }
+
+            case "TYPE":
+            {
+                if (!_store.TryGetValue(command.Arguments[0], out var redisValue))
+                {
+                    return RespWriter.SimpleString("none");
+                }
+
+                return RespWriter.SimpleString(redisValue.GetType().Name);
+            }
                 
             default:
                 return RespWriter.NullBulkString();
