@@ -283,6 +283,11 @@ public class CommandHandler
                 string streamKey = command.Arguments[0];
                 string entryId = command.Arguments[1];
                 
+                if (entryId == "0-0")
+                {
+                    return RespWriter.Error("ERR The ID specified in XADD must be greater than 0-0");
+                }
+                
                 RedisStream stream;
                 if (_store.TryGetValue(streamKey, out var redisValue))
                 {
@@ -308,7 +313,7 @@ public class CommandHandler
                     var parts = entryId.Split('-');
                     if (parts.Length != 2 || !long.TryParse(parts[0], out long timestamp) || !long.TryParse(parts[1], out long sequence))
                     {
-                        throw new InvalidOperationException("ERR Invalid stream ID");
+                        return RespWriter.Error("ERR The ID specified in XADD is equal or smaller than the target stream top item");
                     }
                     streamId = new StreamId(timestamp, sequence);
                 }
