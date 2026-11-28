@@ -306,7 +306,7 @@ public class CommandHandler
                 StreamId streamId;
                 if (entryId.EndsWith("-*"))
                 {
-                    long timeStamp = ParseStreamId(entryId).TimeStamp;
+                    long timeStamp = long.Parse(entryId.Split(('-'))[0]); 
                     streamId = GenerateIdForTimeStamp(stream, timeStamp);
                 }
                 else
@@ -350,7 +350,7 @@ public class CommandHandler
         
         if (entriesWithSameTimestamp.Count == 0)
         {
-            return new StreamId(timestamp, 0);
+            return timestamp == 0 ? new StreamId(timestamp, 1) : new StreamId(timestamp, 0);
         }
 
         long nextSequence = entriesWithSameTimestamp.Max(e => e.Id.Sequence) + 1;
