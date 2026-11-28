@@ -273,6 +273,7 @@ public class CommandHandler
                 {
                     RedisString => RespWriter.SimpleString("string"),
                     RedisList => RespWriter.SimpleString("list"),
+                    RedisStream => RespWriter.SimpleString("stream"),
                     _ => RespWriter.SimpleString("unknown")
                 };
             }
