@@ -22,7 +22,7 @@ public static class RespWriter
     public static string NullArray() =>
         "*-1\r\n";
     public static string Error(string message) =>
-        $"-{message} \r\n";
+        $"-{message}\r\n";
 
     public static string Array(IEnumerable<string> values)
     {
