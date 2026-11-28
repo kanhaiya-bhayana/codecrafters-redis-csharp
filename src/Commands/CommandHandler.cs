@@ -269,7 +269,12 @@ public class CommandHandler
                     return RespWriter.SimpleString("none");
                 }
 
-                return RespWriter.SimpleString(redisValue.GetType().Name);
+                return redisValue switch
+                {
+                    RedisString => RespWriter.SimpleString("string"),
+                    RedisList => RespWriter.SimpleString("list"),
+                    _ => RespWriter.SimpleString("unknown")
+                };
             }
                 
             default:
