@@ -88,7 +88,7 @@ public class CommandHandler
                     list.Values.AddRange(remainingValues);
                 }
 
-                return RespWriter.Integer(existingLength + remainingValues.Length);
+                return RespWriter.Integer(existingLength + values.Length);
             }
 
             case "LPUSH":
@@ -123,10 +123,13 @@ public class CommandHandler
                 if (remainingValues.Length > 0)
                 {
                     RedisList list = GetOrCreateList(key);
-                    list.Values.InsertRange(0, remainingValues);
+                    foreach (var value in remainingValues)
+                    {
+                        list.Values.Insert(0, value);
+                    }
                 }
 
-                return RespWriter.Integer(existingLength + remainingValues.Length);
+                return RespWriter.Integer(existingLength + values.Length);
             }
 
             case "LRANGE":
