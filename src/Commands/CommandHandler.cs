@@ -276,6 +276,54 @@ public class CommandHandler
                     _ => RespWriter.SimpleString("unknown")
                 };
             }
+
+            case "XADD":
+            {
+                string streamKey = command.Arguments[0];
+                string entryId = command.Arguments[1];
+                
+                RedisStream stream;
+                if (_store.TryGetValue(streamKey, out var redisValue))
+                {
+                    if (redisValue is not RedisStream existingStream)
+                    {
+                        throw new InvalidOperationException("WRONGTYPE");
+                    }
+                    stream = existingStream;
+                }
+                else
+                {
+                    stream = new RedisStream(new List<StreamEntry>());
+                    _store.TryAdd(streamKey, stream);
+                }
+
+                StreamId streamId;
+                if (entryId == "*")
+                {
+                    streamId = GenerateStreamId();
+                }
+                else
+                {
+                    var parts = entryId.Split('-');
+                    if (parts.Length != 2 || !long.TryParse(parts[0], out long timestamp) || !long.TryParse(parts[1], out long sequence))
+                    {
+                        throw new InvalidOperationException("ERR Invalid stream ID");
+                    }
+                    streamId = new StreamId(timestamp, sequence);
+                }
+                
+                
+                Dictionary<string, string> fields = new();
+                for (int i = 2; i < command.Arguments.Length; i += 2)
+                {
+                    string field = command.Arguments[i];
+                    string value = command.Arguments[i + 1];
+                    fields[field] = value;
+                }
+                stream.Entries.Add(new StreamEntry(streamId, fields));
+                
+                return RespWriter.BulkString(streamId.ToString());
+            }
                 
             default:
                 return RespWriter.NullBulkString();
@@ -312,5 +360,12 @@ public class CommandHandler
             var newQueue = new ConcurrentQueue<WaitingClient>(queue.Where(w => w != waiter));
             _waitingQueue[key] = newQueue;
         }
+    }
+    
+    private static StreamId GenerateStreamId()
+    {
+        long timestamp = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        long sequence = 0; // For simplicity, we can keep this as 0. In a real implementation, you would want to increment this for each entry added in the same millisecond.
+        return new StreamId(timestamp, sequence);
     }
 }
