@@ -310,12 +310,16 @@ public class CommandHandler
                 }
                 else
                 {
-                    var parts = entryId.Split('-');
-                    if (parts.Length != 2 || !long.TryParse(parts[0], out long timestamp) || !long.TryParse(parts[1], out long sequence))
+                    streamId = ParseStreamId(entryId);
+                    if (streamId is { TimeStamp: 0, Sequence: 0 })
                     {
-                        return RespWriter.Error("ERR The ID specified in XADD is equal or smaller than the target stream top item");
+                        return RespWriter.Error(
+                            "ERR The ID specified in XADD must be greater than 0-0");
                     }
-                    streamId = new StreamId(timestamp, sequence);
+                    if (stream.Entries.Any(e => e.Id.CompareTo(streamId) >= 0))
+                    {
+                        return RespWriter.Error("ERR The ID specified in XADD must be greater than the last entry ID in the stream");
+                    }
                 }
                 
                 
@@ -372,6 +376,14 @@ public class CommandHandler
     {
         long timestamp = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         long sequence = 0; // For simplicity, we can keep this as 0. In a real implementation, you would want to increment this for each entry added in the same millisecond.
+        return new StreamId(timestamp, sequence);
+    }
+    
+    private static StreamId ParseStreamId(string id)
+    {
+        var parts = id.Split('-');
+        long timestamp = long.Parse(parts[0]);
+        long sequence = long.Parse(parts[1]);
         return new StreamId(timestamp, sequence);
     }
 }
