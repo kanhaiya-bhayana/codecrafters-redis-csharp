@@ -288,6 +288,11 @@ public class CommandHandler
                     return RespWriter.Error("ERR The ID specified in XADD must be greater than 0-0");
                 }
                 
+                if (entryId == "*")
+                {
+                    entryId = GenerateStreamId().ToString();
+                }
+                
                 RedisStream stream;
                 if (_store.TryGetValue(streamKey, out var redisValue))
                 {
