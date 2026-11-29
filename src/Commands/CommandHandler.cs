@@ -440,6 +440,12 @@ public class CommandHandler
         {
             return isStart ? new StreamId(0, 0) : new StreamId(long.MaxValue, long.MaxValue);
         }
+        
+        if (id == "+")
+        {
+            return isStart ? new StreamId(long.MinValue, long.MinValue) : new StreamId(long.MaxValue, long.MaxValue);
+        }
+        
         var parts = id.Split('-');
         
         var timestampPart = long.Parse(parts[0]);
