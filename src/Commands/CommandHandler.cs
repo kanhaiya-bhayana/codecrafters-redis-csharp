@@ -436,6 +436,10 @@ public class CommandHandler
     
     private static StreamId ParseRangeId(string id, bool isStart)
     {
+        if (id == "-")
+        {
+            return isStart ? new StreamId(0, 0) : new StreamId(long.MaxValue, long.MaxValue);
+        }
         var parts = id.Split('-');
         
         var timestampPart = long.Parse(parts[0]);
