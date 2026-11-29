@@ -367,7 +367,26 @@ public class CommandHandler
 
                 return RespWriter.StreamRange(entriesInRange);
             }
-                
+            
+            case "XREAD":
+            {
+                string streamKey = command.Arguments[1];
+                string lastId = command.Arguments[2];
+
+                if (!_store.TryGetValue(streamKey, out var redisValue) || redisValue is not RedisStream stream)
+                {
+                    return RespWriter.NullArray();
+                }
+
+                StreamId lastStreamId = ParseStreamId(lastId);
+
+                var entriesAfterLastId = stream.Entries
+                    .Where(entry => entry.Id.CompareTo(lastStreamId) > 0)
+                    .ToList();
+
+                return RespWriter.StreamRange(entriesAfterLastId);
+            }
+            
             default:
                 return RespWriter.NullBulkString();
         }
