@@ -1,4 +1,5 @@
 using System.Text;
+using codecrafters_redis.DTOs;
 
 namespace codecrafters_redis.Utils;
 
@@ -34,6 +35,33 @@ public static class RespWriter
         foreach (var item in items)
         {
             sb.Append(BulkString(item));
+        }
+        
+        return sb.ToString();
+    }
+    
+    public static string StreamRange(IEnumerable<StreamEntry> entries)
+    {
+        var items = entries.ToList();
+        
+        StringBuilder sb = new();
+        sb.Append($"*{items.Count}\r\n");
+
+        foreach (var item in items)
+        {
+            // Entry itself: [id, [field1, value1, field2, value2, ...]]
+            sb.Append($"*2\r\n");
+            
+            // id
+            sb.Append(BulkString(item.Id.ToString()));
+            
+            // field value array
+            sb.Append($"*{item.Fields.Count * 2}\r\n");
+            foreach (var field in item.Fields)
+            {
+                sb.Append(BulkString(field.Key));
+                sb.Append(BulkString(field.Value));
+            }
         }
         
         return sb.ToString();

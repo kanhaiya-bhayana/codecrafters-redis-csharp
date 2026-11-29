@@ -360,21 +360,12 @@ public class CommandHandler
              
 
                 var entriesInRange = stream.Entries
-                    .Where(entry => entry.Id.CompareTo(startStreamId) >= 0 && entry.Id.CompareTo(endStreamId) <= 0)
+                    .Where(entry => 
+                        entry.Id.CompareTo(startStreamId) >= 0 && 
+                        entry.Id.CompareTo(endStreamId) <= 0)
                     .ToList();
 
-                if (entriesInRange.Count == 0)
-                {
-                    return RespWriter.NullArray();
-                }
-
-                var responseEntries = entriesInRange.Select(entry =>
-                    RespWriter.Array(new[] { entry.Id.ToString() }.Concat(
-                        entry.Fields.SelectMany(kv => new[] { kv.Key, kv.Value }))
-                    )
-                );
-
-                return RespWriter.Array(responseEntries);
+                return RespWriter.StreamRange(entriesInRange);
             }
                 
             default:
