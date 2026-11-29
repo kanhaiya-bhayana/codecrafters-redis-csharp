@@ -66,5 +66,42 @@ public static class RespWriter
         
         return sb.ToString();
     }
+    
+    
+    public static string StreamRead(string streamId, IEnumerable<StreamEntry> entries)
+    {
+        var items = entries.ToList();
+        
+        StringBuilder sb = new();
+        
+        // Outer array
+        sb.Append($"*1\r\n");
+        
+        // [streamId, [entries]]
+        sb.Append($"*2\r\n");
+        
+        sb.Append(BulkString(streamId));
+        
+        sb.Append($"*{items.Count}\r\n");
+
+        foreach (var item in items)
+        {
+            // Entry itself: [id, [field1, value1, field2, value2, ...]]
+            sb.Append($"*2\r\n");
+            
+            // id
+            sb.Append(BulkString(item.Id.ToString()));
+            
+            // field value array
+            sb.Append($"*{item.Fields.Count * 2}\r\n");
+            foreach (var field in item.Fields)
+            {
+                sb.Append(BulkString(field.Key));
+                sb.Append(BulkString(field.Value));
+            }
+        }
+        
+        return sb.ToString();
+    }
 
 }

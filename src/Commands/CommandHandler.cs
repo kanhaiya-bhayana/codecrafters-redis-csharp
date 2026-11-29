@@ -384,7 +384,7 @@ public class CommandHandler
                     .Where(entry => entry.Id.CompareTo(lastStreamId) > 0)
                     .ToList();
 
-                return RespWriter.StreamRange(entriesAfterLastId);
+                return RespWriter.StreamRead(streamKey, entriesAfterLastId);
             }
             
             default:
