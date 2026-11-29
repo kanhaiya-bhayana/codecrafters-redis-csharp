@@ -137,22 +137,22 @@ public class CommandHandler
                 string listKey = command.Arguments[0];
                 int start = int.Parse(command.Arguments[1]);
                 int end = int.Parse(command.Arguments[2]);
-
+                
                 if (!_store.TryGetValue(listKey, out var value))
                 {
                     return RespWriter.Array([]);
                 }
-
+                
                 if (value is not RedisList redisList)
                 {
                     return RespWriter.Array([]);
                 }
-                
+                        
                 if (start < 0) start += redisList.Values.Count;
                 if (end < 0) end += redisList.Values.Count;
-                
+                        
                 int count = end - start + 1;
-
+                
                 var result = redisList.Values
                     .Skip(start)
                     .Take(count)
@@ -342,6 +342,40 @@ public class CommandHandler
                 
                 return RespWriter.BulkString(streamId.ToString());
             }
+
+            case "XRANGE":
+            {
+                string streamKey = command.Arguments[0];
+                string startId = command.Arguments[1];
+                string endId = command.Arguments[2];
+
+                if (!_store.TryGetValue(streamKey, out var redisValue) || redisValue is not RedisStream stream)
+                {
+                    return RespWriter.NullArray();
+                }
+
+                StreamId startStreamId = ParseRangeId(startId, true);
+                StreamId endStreamId = ParseRangeId(endId, false);
+
+             
+
+                var entriesInRange = stream.Entries
+                    .Where(entry => entry.Id.CompareTo(startStreamId) >= 0 && entry.Id.CompareTo(endStreamId) <= 0)
+                    .ToList();
+
+                if (entriesInRange.Count == 0)
+                {
+                    return RespWriter.NullArray();
+                }
+
+                var responseEntries = entriesInRange.Select(entry =>
+                    RespWriter.Array(new[] { entry.Id.ToString() }.Concat(
+                        entry.Fields.SelectMany(kv => new[] { kv.Key, kv.Value }))
+                    )
+                );
+
+                return RespWriter.Array(responseEntries);
+            }
                 
             default:
                 return RespWriter.NullBulkString();
@@ -407,5 +441,17 @@ public class CommandHandler
         long timestamp = long.Parse(parts[0]);
         long sequence = long.Parse(parts[1]);
         return new StreamId(timestamp, sequence);
+    }
+    
+    private static StreamId ParseRangeId(string id, bool isStart)
+    {
+        var parts = id.Split('-');
+        
+        var timestampPart = long.Parse(parts[0]);
+        
+        if (parts.Length == 2)
+            return new StreamId(timestampPart, long.Parse(parts[1]));
+        
+        return new StreamId(timestampPart, isStart ? 0 : long.MaxValue);
     }
 }
