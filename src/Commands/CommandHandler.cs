@@ -8,6 +8,8 @@ public class CommandHandler
 {
     private readonly ConcurrentDictionary<string, IRedisValue> _store = new();
     private readonly ConcurrentDictionary<string, ConcurrentQueue<WaitingClient>> _waitingQueue = new();
+    private readonly ConcurrentDictionary<
+    string, ConcurrentQueue<TaskCompletionSource<bool>>> _streamWaiters = new();
 
     public async Task<string> ExecuteAsync(string request)
     {
@@ -340,6 +342,15 @@ public class CommandHandler
                 }
                 stream.Entries.Add(new StreamEntry(streamId, fields));
                 
+                if (_streamWaiters.TryGetValue(streamKey,
+                        out var waiters))
+                {
+                    while (waiters.TryDequeue(out var waiter))
+                    {
+                        waiter.TrySetResult(true);
+                    }
+                }
+                
                 return RespWriter.BulkString(streamId.ToString());
             }
 
@@ -370,39 +381,63 @@ public class CommandHandler
             
             case "XREAD":
             {
-                int streamCount = (command.Arguments.Length - 1) / 2;
+                long blockMiliseconds =  command.Arguments.Length > 0 && command.Arguments[0] == "BLOCK"
+                    ? long.Parse(command.Arguments[1])
+                    : 0;
+                
+                int streamsIndex =
+                    Array.FindIndex(
+                        command.Arguments,
+                        arg => string.Equals(
+                            arg,
+                            "STREAMS",
+                            StringComparison.OrdinalIgnoreCase));
+                
+                int streamCount = (command.Arguments.Length - streamsIndex - 1) / 2;
                 
                 var streamNames = command.Arguments
-                    .Skip(1)
+                    .Skip(streamsIndex + 1)
                     .Take(streamCount)
                     .ToList();
                 
                 var ids = command.Arguments
-                    .Skip(1 + streamCount)
+                    .Skip(streamsIndex + 1 + streamCount)
                     .Take(streamCount)
                     .ToList();
                 
-                var resultEntries = new List<StreamReadResult>();
+                var resultEntries = QueryStream(streamNames, ids);
+                if (resultEntries.Count > 0)
+                    return RespWriter.StreamRead(resultEntries);
                 
-                for (int i=0; i<streamCount; i++)
+                var tcs = new TaskCompletionSource<bool>(
+                    TaskCreationOptions.RunContinuationsAsynchronously);
+
+                foreach (var streamName in streamNames)
                 {
-                    string streamKey = streamNames[i];
-                    string lastId = ids[i];
-
-                    if (!_store.TryGetValue(streamKey, out var redisValue) || redisValue is not RedisStream stream)
-                    {
-                        continue;
-                    }
-
-                    StreamId lastStreamId = ParseStreamId(lastId);
-
-                    var entriesAfterLastId = stream.Entries
-                        .Where(entry => entry.Id.CompareTo(lastStreamId) > 0)
-                        .ToList();
-
-                    resultEntries.Add(new StreamReadResult(streamKey, entriesAfterLastId));
+                    var queue = _streamWaiters.GetOrAdd(
+                        streamName,
+                        _ => new ConcurrentQueue<TaskCompletionSource<bool>>());
+                    
+                    queue.Enqueue(tcs);
                 }
-                return RespWriter.StreamRead(resultEntries);
+                
+                if (blockMiliseconds == 0)
+                {
+                    await tcs.Task;
+                }
+                else
+                {
+                    var winner = await Task.WhenAny(tcs.Task, Task.Delay((int)blockMiliseconds));
+                    
+                    if (winner != tcs.Task)
+                    {
+                        tcs.TrySetCanceled();
+                        return RespWriter.NullArray();
+                    }
+                }
+                
+                var updatedResult = QueryStream(streamNames, ids);
+                return RespWriter.StreamRead(updatedResult);
             }
             
             default:
@@ -491,5 +526,34 @@ public class CommandHandler
             return new StreamId(timestampPart, long.Parse(parts[1]));
         
         return new StreamId(timestampPart, isStart ? 0 : long.MaxValue);
+    }
+
+    private List<StreamReadResult> QueryStream(
+        IList<string> streamNames,
+        IList<string> ids)
+    {
+        var resultEntries = new List<StreamReadResult>();
+
+        for (int i = 0; i < streamNames.Count; i++)
+        {
+            string streamKey = streamNames[i];
+            string lastId = ids[i];
+
+            if (!_store.TryGetValue(streamKey, out var redisValue) || redisValue is not RedisStream stream)
+            {
+                continue;
+            }
+
+            StreamId lastStreamId = ParseStreamId(lastId);
+
+            var entriesAfterLastId = stream.Entries
+                .Where(entry => entry.Id.CompareTo(lastStreamId) > 0)
+                .ToList();
+            
+            if (entriesAfterLastId.Count > 0)
+                resultEntries.Add(new StreamReadResult(streamKey, entriesAfterLastId));
+        }
+
+        return resultEntries;
     }
 }
