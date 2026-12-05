@@ -488,6 +488,12 @@ public class CommandHandler
                 return RespWriter.Integer((int)newValue);
             }
             
+            case "MULTI":
+            {
+                // For simplicity, we will just return OK for MULTI.
+                // In a real implementation, you would want to handle the transaction state.
+                return RespWriter.Ok();
+            }
             default:
                 return RespWriter.NullBulkString();
         }
