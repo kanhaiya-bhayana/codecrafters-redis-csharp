@@ -9,8 +9,6 @@ public class CommandHandler
     private readonly ConcurrentDictionary<string, IRedisValue> _store = new();
     private readonly ConcurrentDictionary<string, ConcurrentQueue<WaitingClient>> _waitingQueue = new();
     private readonly ConcurrentDictionary<string, ConcurrentQueue<TaskCompletionSource<bool>>> _streamWaiters = new();
-    private readonly List<string> _transactionQueue = new();
-    private bool _enableTransactions;
 
     public async Task<string> ExecuteAsync(string request, ClientContext clientContext)
     {
@@ -21,7 +19,7 @@ public class CommandHandler
             !command.Name.Equals("DISCARD", StringComparison.CurrentCultureIgnoreCase)
             )
         {
-            _transactionQueue.Add(request);
+            clientContext.QueuedCommands.Add(request);
             return RespWriter.SimpleString("QUEUED");
         }
 
