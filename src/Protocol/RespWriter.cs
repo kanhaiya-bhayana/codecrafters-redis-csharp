@@ -39,6 +39,21 @@ public static class RespWriter
         
         return sb.ToString();
     }
+
+    public static string TransactionArray(IEnumerable<string> encodedResults)
+    {
+        var items = encodedResults.ToList();
+
+        StringBuilder sb = new();
+        sb.Append($"*{items.Count}\r\n");
+
+        foreach (var item in items)
+        {
+            sb.Append(item);
+        }
+
+        return sb.ToString();
+    }
     
     public static string StreamRange(IEnumerable<StreamEntry> entries)
     {

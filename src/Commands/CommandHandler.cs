@@ -506,24 +506,21 @@ public class CommandHandler
             
             case "EXEC":
             {
-                // For simplicity, we will just return an empty array for EXEC.
-                // In a real implementation, you would want to execute the queued commands and return their results.
                 if (!clientContext.IsInTransaction)
                 {
                     return RespWriter.Error("ERR EXEC without MULTI");
                 }
+
                 clientContext.IsInTransaction = false;
                 var response = new List<string>();
-                
+
                 foreach (var queuedCommand in clientContext.QueuedCommands)
                 {
-                    // Here you would execute the queued command and get its response.
-                    response.Add(
-                        await ExecuteAsync(queuedCommand, clientContext));
+                    response.Add(await ExecuteAsync(queuedCommand, clientContext));
                 }
-                
+
                 clientContext.QueuedCommands.Clear();
-                return RespWriter.Array(response);
+                return RespWriter.TransactionArray(response);
             }
             default:
                 return RespWriter.NullBulkString();
