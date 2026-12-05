@@ -577,11 +577,11 @@ public class CommandHandler
             if (ids[i] == "$")
             {
                 if (_store.TryGetValue(streamNames[i], out var streamValue) &&
-                    streamValue is RedisStream stream)
+                    streamValue is RedisStream strm)
                 {
-                    if (stream.Entries.Count > 0)
+                    if (strm.Entries.Count > 0)
                     {
-                        ids[i] = stream.Entries[^1].Id.ToString(); // Get the last entry's ID
+                        ids[i] = strm.Entries[^1].Id.ToString(); // Get the last entry's ID
                     }
                     else
                     {
