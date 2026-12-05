@@ -443,7 +443,13 @@ public class CommandHandler
                 var updatedResult = QueryStream(streamNames, ids);
                 Console.WriteLine(
                     $"Updated results count = {updatedResult.Count}");
-                return RespWriter.StreamRead(updatedResult);
+                
+                Console.WriteLine(updatedResult);
+                
+                if (updatedResult.Count > 0)
+                    return RespWriter.StreamRead(updatedResult);
+                
+                return RespWriter.NullArray();
             }
             
             default:
