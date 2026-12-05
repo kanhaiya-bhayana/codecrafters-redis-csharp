@@ -381,9 +381,11 @@ public class CommandHandler
             
             case "XREAD":
             {
-                long blockMiliseconds =  command.Arguments.Length > 0 && command.Arguments[0] == "BLOCK"
-                    ? long.Parse(command.Arguments[1])
-                    : 0;
+                long blockMiliseconds =  command.Arguments.Length > 0 && 
+                                         string.Equals(
+                                             command.Arguments[0], "BLOCK", StringComparison.OrdinalIgnoreCase)
+                                                ? long.Parse(command.Arguments[1])
+                                                : 0;
                 
                 int streamsIndex =
                     Array.FindIndex(
