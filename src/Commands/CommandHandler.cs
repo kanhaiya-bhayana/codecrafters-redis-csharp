@@ -8,8 +8,9 @@ public class CommandHandler
 {
     private readonly ConcurrentDictionary<string, IRedisValue> _store = new();
     private readonly ConcurrentDictionary<string, ConcurrentQueue<WaitingClient>> _waitingQueue = new();
-    private readonly ConcurrentDictionary<
-    string, ConcurrentQueue<TaskCompletionSource<bool>>> _streamWaiters = new();
+    private readonly ConcurrentDictionary<string, ConcurrentQueue<TaskCompletionSource<bool>>> _streamWaiters = new();
+    // private readonly ConcurrentQueue<string> _transacQueue = new();
+    private bool _enableTransactions;
 
     public async Task<string> ExecuteAsync(string request)
     {
@@ -492,6 +493,7 @@ public class CommandHandler
             {
                 // For simplicity, we will just return OK for MULTI.
                 // In a real implementation, you would want to handle the transaction state.
+                _enableTransactions = true;
                 return RespWriter.Ok();
             }
             
@@ -499,7 +501,15 @@ public class CommandHandler
             {
                 // For simplicity, we will just return an empty array for EXEC.
                 // In a real implementation, you would want to execute the queued commands and return their results.
-                return RespWriter.Error("ERR EXEC without MULTI");
+                if (!_enableTransactions)
+                {
+                    return RespWriter.Error("ERR EXEC without MULTI");
+                }
+                else
+                {
+                    _enableTransactions = false;
+                    return RespWriter.Array([]);
+                }
             }
             default:
                 return RespWriter.NullBulkString();
