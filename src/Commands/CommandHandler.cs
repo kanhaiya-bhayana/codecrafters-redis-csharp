@@ -574,6 +574,21 @@ public class CommandHandler
 
         for (int i = 0; i < streamNames.Count; i++)
         {
+            if (ids[i] == "$")
+            {
+                if (_store.TryGetValue(streamNames[i], out var streamValue) &&
+                    streamValue is RedisStream stream)
+                {
+                    if (stream.Entries.Count > 0)
+                    {
+                        ids[i] = stream.Entries[^1].Id.ToString(); // Get the last entry's ID
+                    }
+                    else
+                    {
+                        ids[i] = "0-0"; // If the stream is empty, use "0-0" as the last ID
+                    }
+                }
+            }
             string streamKey = streamNames[i];
             string lastId = ids[i];
 
