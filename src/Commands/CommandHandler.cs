@@ -45,8 +45,9 @@ public class CommandHandler
                 );
 
                 return RespWriter.Ok();
-        
+
             case "GET":
+            {
                 if (!_store.TryGetValue(command.Arguments[0], out var entry) || entry is not RedisString redisString)
                     return RespWriter.NullBulkString();
 
@@ -54,6 +55,7 @@ public class CommandHandler
                     !(DateTimeOffset.UtcNow >= redisString.ExpiredAt)) return RespWriter.BulkString(redisString.Value);
                 _store.TryRemove(command.Arguments[0], out _);
                 return RespWriter.NullBulkString();
+            }
 
             case "RPUSH":
             {
@@ -460,6 +462,30 @@ public class CommandHandler
                     return RespWriter.StreamRead(updatedResult);
                 
                 return RespWriter.NullArray();
+            }
+            
+            case "INCR":
+            {
+                string key = command.Arguments[0];
+                if (!_store.TryGetValue(key, out var redisValue))
+                {
+                    _store[key] = new RedisString("1", null);
+                    return RespWriter.Integer(1);
+                }
+
+                if (redisValue is not RedisString redisString)
+                {
+                    throw new InvalidOperationException("WRONGTYPE");
+                }
+
+                if (!long.TryParse(redisString.Value, out long currentValue))
+                {
+                    throw new InvalidOperationException("ERR value is not an integer or out of range");
+                }
+
+                var newValue = currentValue + 1;
+                _store[key] = new RedisString(newValue.ToString(), null);
+                return RespWriter.Integer((int)newValue);
             }
             
             default:
