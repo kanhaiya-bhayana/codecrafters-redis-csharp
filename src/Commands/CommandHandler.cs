@@ -499,7 +499,7 @@ public class CommandHandler
             {
                 // For simplicity, we will just return an empty array for EXEC.
                 // In a real implementation, you would want to execute the queued commands and return their results.
-                return RespWriter.Array([]);
+                return RespWriter.Error("ERR EXEC without MULTI");
             }
             default:
                 return RespWriter.NullBulkString();
