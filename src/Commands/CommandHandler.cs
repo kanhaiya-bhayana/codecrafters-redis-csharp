@@ -9,13 +9,22 @@ public class CommandHandler
     private readonly ConcurrentDictionary<string, IRedisValue> _store = new();
     private readonly ConcurrentDictionary<string, ConcurrentQueue<WaitingClient>> _waitingQueue = new();
     private readonly ConcurrentDictionary<string, ConcurrentQueue<TaskCompletionSource<bool>>> _streamWaiters = new();
-    // private readonly ConcurrentQueue<string> _transacQueue = new();
+    private readonly List<string> _transactionQueue = new();
     private bool _enableTransactions;
 
     public async Task<string> ExecuteAsync(string request)
     {
         RedisCommand command = RespParser.Parse(request);
-    
+        
+        if (_enableTransactions && !command.Name.Equals("EXEC", StringComparison.CurrentCultureIgnoreCase) &&
+            !command.Name.Equals("MULTI", StringComparison.CurrentCultureIgnoreCase) && 
+            !command.Name.Equals("DISCARD", StringComparison.CurrentCultureIgnoreCase)
+            )
+        {
+            _transactionQueue.Add(request);
+            return RespWriter.SimpleString("QUEUED");
+        }
+
         switch (command.Name.ToUpper())
         {
             case "PING":
@@ -493,7 +502,13 @@ public class CommandHandler
             {
                 // For simplicity, we will just return OK for MULTI.
                 // In a real implementation, you would want to handle the transaction state.
+                if (_enableTransactions)
+                {
+                    return RespWriter.Error("ERR MULTI calls can not be nested");
+                }
                 _enableTransactions = true;
+                _transactionQueue.Clear();
+                
                 return RespWriter.Ok();
             }
             
@@ -505,11 +520,18 @@ public class CommandHandler
                 {
                     return RespWriter.Error("ERR EXEC without MULTI");
                 }
-                else
+                _enableTransactions = false;
+                var response = new List<string>();
+                
+                foreach (var queuedCommand in _transactionQueue)
                 {
-                    _enableTransactions = false;
-                    return RespWriter.Array([]);
+                    // Here you would execute the queued command and get its response.
+                    response.Add(
+                        await ExecuteAsync(queuedCommand));
                 }
+                
+                _transactionQueue.Clear();
+                return RespWriter.Array(response);
             }
             default:
                 return RespWriter.NullBulkString();
