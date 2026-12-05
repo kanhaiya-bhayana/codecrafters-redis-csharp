@@ -475,12 +475,12 @@ public class CommandHandler
 
                 if (redisValue is not RedisString redisString)
                 {
-                    throw new InvalidOperationException("WRONGTYPE");
+                    return RespWriter.Error("WRONGTYPE");
                 }
 
                 if (!long.TryParse(redisString.Value, out long currentValue))
                 {
-                    throw new InvalidOperationException("ERR value is not an integer or out of range");
+                    return RespWriter.Error("ERR value is not an integer or out of range");
                 }
 
                 var newValue = currentValue + 1;
