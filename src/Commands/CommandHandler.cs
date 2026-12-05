@@ -345,6 +345,7 @@ public class CommandHandler
                 if (_streamWaiters.TryGetValue(streamKey,
                         out var waiters))
                 {
+                    Console.WriteLine($"Waking stream readers for {streamKey}");
                     while (waiters.TryDequeue(out var waiter))
                     {
                         waiter.TrySetResult(true);
