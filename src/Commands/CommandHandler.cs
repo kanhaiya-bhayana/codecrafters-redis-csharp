@@ -348,6 +348,7 @@ public class CommandHandler
                     Console.WriteLine($"Waking stream readers for {streamKey}");
                     while (waiters.TryDequeue(out var waiter))
                     {
+                        Console.WriteLine($"Found a waiter - {waiter.Task} for {streamKey}, waking it up");
                         waiter.TrySetResult(true);
                     }
                 }
@@ -440,6 +441,8 @@ public class CommandHandler
                 }
                 
                 var updatedResult = QueryStream(streamNames, ids);
+                Console.WriteLine(
+                    $"Updated results count = {updatedResult.Count}");
                 return RespWriter.StreamRead(updatedResult);
             }
             
