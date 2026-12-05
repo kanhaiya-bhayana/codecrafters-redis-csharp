@@ -1,6 +1,7 @@
 using System.Net.Sockets;
 using System.Text;
 using codecrafters_redis.Commands;
+using codecrafters_redis.DTOs;
 using codecrafters_redis.Utils;
 
 namespace codecrafters_redis.Networking;
@@ -25,7 +26,9 @@ public static class ClientHandler
                 // Console.WriteLine($" Curr Thread: {Task.CurrentId}");
                 string request = Encoding.UTF8.GetString(buffer, 0, bytesRead);
                 
-                string response = await commandHandler.ExecuteAsync(request);
+                var context = new ClientContext();
+                
+                string response = await commandHandler.ExecuteAsync(request, context);
                 
                 client.Send(Encoding.UTF8.GetBytes(response));
             }

@@ -12,11 +12,11 @@ public class CommandHandler
     private readonly List<string> _transactionQueue = new();
     private bool _enableTransactions;
 
-    public async Task<string> ExecuteAsync(string request)
+    public async Task<string> ExecuteAsync(string request, ClientContext clientContext)
     {
         RedisCommand command = RespParser.Parse(request);
         
-        if (_enableTransactions && !command.Name.Equals("EXEC", StringComparison.CurrentCultureIgnoreCase) &&
+        if (clientContext.IsInTransaction && !command.Name.Equals("EXEC", StringComparison.CurrentCultureIgnoreCase) &&
             !command.Name.Equals("MULTI", StringComparison.CurrentCultureIgnoreCase) && 
             !command.Name.Equals("DISCARD", StringComparison.CurrentCultureIgnoreCase)
             )
@@ -502,12 +502,12 @@ public class CommandHandler
             {
                 // For simplicity, we will just return OK for MULTI.
                 // In a real implementation, you would want to handle the transaction state.
-                if (_enableTransactions)
+                if (clientContext.IsInTransaction)
                 {
                     return RespWriter.Error("ERR MULTI calls can not be nested");
                 }
-                _enableTransactions = true;
-                _transactionQueue.Clear();
+                clientContext.IsInTransaction = true;
+                clientContext.QueuedCommands.Clear();
                 
                 return RespWriter.Ok();
             }
@@ -516,21 +516,21 @@ public class CommandHandler
             {
                 // For simplicity, we will just return an empty array for EXEC.
                 // In a real implementation, you would want to execute the queued commands and return their results.
-                if (!_enableTransactions)
+                if (!clientContext.IsInTransaction)
                 {
                     return RespWriter.Error("ERR EXEC without MULTI");
                 }
-                _enableTransactions = false;
+                clientContext.IsInTransaction = false;
                 var response = new List<string>();
                 
-                foreach (var queuedCommand in _transactionQueue)
+                foreach (var queuedCommand in clientContext.QueuedCommands)
                 {
                     // Here you would execute the queued command and get its response.
                     response.Add(
-                        await ExecuteAsync(queuedCommand));
+                        await ExecuteAsync(queuedCommand, clientContext));
                 }
                 
-                _transactionQueue.Clear();
+                clientContext.QueuedCommands.Clear();
                 return RespWriter.Array(response);
             }
             default:
