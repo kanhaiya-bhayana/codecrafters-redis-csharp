@@ -68,6 +68,47 @@ public static class RespWriter
     }
     
     
+    public static string StreamRead(IEnumerable<StreamReadResult> streams)
+    {
+        var streamResults = streams.ToList();
+        
+        StringBuilder sb = new();
+        
+        // outer array = number of streams
+        sb.Append($"*{streamResults.Count}\r\n");
+
+        foreach (var stream in streamResults)
+        {
+            // Each stream read result: [streamName, [entries]]
+            sb.Append($"*2\r\n");
+            
+            // stream name
+            sb.Append(BulkString(stream.StreamName));
+            
+            // entries array
+            sb.Append(
+                $"*{stream.Entries.Count}\r\n");
+
+            foreach (var entry in stream.Entries)
+            {
+                // Each entry: [id, [field1, value1, field2, value2, ...]]
+                sb.Append($"*2\r\n");
+                
+                // id
+                sb.Append(BulkString(entry.Id.ToString()));
+                
+                // field value array
+                sb.Append($"*{entry.Fields.Count * 2}\r\n"); // why multiply by 2? because each field has a key and a value, so for each field we need to account for both the key and the value in the RESP array.
+                foreach (var field in entry.Fields)
+                {
+                    sb.Append(BulkString(field.Key));
+                    sb.Append(BulkString(field.Value));
+                }
+            }
+        }
+        
+        return sb.ToString();
+    }
     public static string StreamRead(string streamId, IEnumerable<StreamEntry> entries)
     {
         var items = entries.ToList();

@@ -370,21 +370,39 @@ public class CommandHandler
             
             case "XREAD":
             {
-                string streamKey = command.Arguments[1];
-                string lastId = command.Arguments[2];
-
-                if (!_store.TryGetValue(streamKey, out var redisValue) || redisValue is not RedisStream stream)
-                {
-                    return RespWriter.NullArray();
-                }
-
-                StreamId lastStreamId = ParseStreamId(lastId);
-
-                var entriesAfterLastId = stream.Entries
-                    .Where(entry => entry.Id.CompareTo(lastStreamId) > 0)
+                int streamCount = (command.Arguments.Length - 1) / 2;
+                
+                var streamNames = command.Arguments
+                    .Skip(1)
+                    .Take(streamCount)
                     .ToList();
+                
+                var ids = command.Arguments
+                    .Skip(1 + streamCount)
+                    .Take(streamCount)
+                    .ToList();
+                
+                var resultEntries = new List<StreamReadResult>();
+                
+                for (int i=0; i<streamCount; i++)
+                {
+                    string streamKey = streamNames[i];
+                    string lastId = ids[i];
 
-                return RespWriter.StreamRead(streamKey, entriesAfterLastId);
+                    if (!_store.TryGetValue(streamKey, out var redisValue) || redisValue is not RedisStream stream)
+                    {
+                        continue;
+                    }
+
+                    StreamId lastStreamId = ParseStreamId(lastId);
+
+                    var entriesAfterLastId = stream.Entries
+                        .Where(entry => entry.Id.CompareTo(lastStreamId) > 0)
+                        .ToList();
+
+                    resultEntries.Add(new StreamReadResult(streamKey, entriesAfterLastId));
+                }
+                return RespWriter.StreamRead(resultEntries);
             }
             
             default:
