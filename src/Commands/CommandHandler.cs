@@ -494,6 +494,13 @@ public class CommandHandler
                 // In a real implementation, you would want to handle the transaction state.
                 return RespWriter.Ok();
             }
+            
+            case "EXEC":
+            {
+                // For simplicity, we will just return an empty array for EXEC.
+                // In a real implementation, you would want to execute the queued commands and return their results.
+                return RespWriter.Array([]);
+            }
             default:
                 return RespWriter.NullBulkString();
         }
