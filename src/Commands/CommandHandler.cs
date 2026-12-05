@@ -500,13 +500,7 @@ public class CommandHandler
             {
                 // For simplicity, we will just return OK for MULTI.
                 // In a real implementation, you would want to handle the transaction state.
-                if (clientContext.IsInTransaction)
-                {
-                    return RespWriter.Error("ERR MULTI calls can not be nested");
-                }
                 clientContext.IsInTransaction = true;
-                clientContext.QueuedCommands.Clear();
-                
                 return RespWriter.Ok();
             }
             

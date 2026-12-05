@@ -15,6 +15,7 @@ public static class ClientHandler
         try
         {
             byte[] buffer = new byte[1024];
+            var context = new ClientContext();
             while (true)
             {
                 int bytesRead = client.Receive(buffer);
@@ -25,9 +26,6 @@ public static class ClientHandler
                 }
                 // Console.WriteLine($" Curr Thread: {Task.CurrentId}");
                 string request = Encoding.UTF8.GetString(buffer, 0, bytesRead);
-                
-                var context = new ClientContext();
-                
                 string response = await commandHandler.ExecuteAsync(request, context);
                 
                 client.Send(Encoding.UTF8.GetBytes(response));
