@@ -431,12 +431,22 @@ public class CommandHandler
                 }
                 else
                 {
-                    var winner = await Task.WhenAny(tcs.Task, Task.Delay((int)blockMiliseconds));
-                    
-                    if (winner != tcs.Task)
+                    var winner = await Task.WhenAny(
+                        tcs.Task,
+                        Task.Delay((int)blockMiliseconds));
+
+                    // Timeout and stream wake-up can become ready at nearly the
+                    // same time. Prefer the stream notification if it completed.
+                    if (winner != tcs.Task && !tcs.Task.IsCompletedSuccessfully)
                     {
+                        RemoveStreamWaiter(streamNames, tcs);
                         tcs.TrySetCanceled();
                         return RespWriter.NullArray();
+                    }
+
+                    if (tcs.Task.IsCompletedSuccessfully)
+                    {
+                        RemoveStreamWaiter(streamNames, tcs);
                     }
                 }
                 
@@ -500,6 +510,22 @@ public class CommandHandler
         {
             var newQueue = new ConcurrentQueue<WaitingClient>(queue.Where(w => w != waiter));
             _waitingQueue[key] = newQueue;
+        }
+    }
+
+    private void RemoveStreamWaiter(
+        IEnumerable<string> streamNames,
+        TaskCompletionSource<bool> waiter)
+    {
+        foreach (var streamName in streamNames)
+        {
+            if (_streamWaiters.TryGetValue(streamName, out var queue))
+            {
+                var remaining = new ConcurrentQueue<TaskCompletionSource<bool>>(
+                    queue.Where(waiting => waiting != waiter));
+
+                _streamWaiters[streamName] = remaining;
+            }
         }
     }
     
