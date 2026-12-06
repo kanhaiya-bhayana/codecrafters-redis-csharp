@@ -522,6 +522,19 @@ public class CommandHandler
                 clientContext.QueuedCommands.Clear();
                 return RespWriter.TransactionArray(response);
             }
+            
+            case "DISCARD":
+            {
+                if (!clientContext.IsInTransaction)
+                {
+                    return RespWriter.Error("ERR DISCARD without MULTI");
+                }
+
+                clientContext.IsInTransaction = false;
+                clientContext.QueuedCommands.Clear();
+                return RespWriter.Ok();
+            }
+            
             default:
                 return RespWriter.NullBulkString();
         }
