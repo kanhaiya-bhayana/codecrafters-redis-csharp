@@ -22,6 +22,12 @@ public class CommandHandler
             clientContext.QueuedCommands.Add(request);
             return RespWriter.SimpleString("QUEUED");
         }
+        
+        if (clientContext.IsInTransaction &&
+            command.Name.Equals("WATCH", StringComparison.CurrentCultureIgnoreCase))
+        {
+            return RespWriter.Error("ERR WATCH inside MULTI is not allowed");
+        }
 
         switch (command.Name.ToUpper())
         {
