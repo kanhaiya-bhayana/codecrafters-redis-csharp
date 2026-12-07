@@ -22,12 +22,6 @@ public class CommandHandler
             clientContext.QueuedCommands.Add(request);
             return RespWriter.SimpleString("QUEUED");
         }
-        
-        if (clientContext.IsInTransaction &&
-            command.Name.Equals("WATCH", StringComparison.CurrentCultureIgnoreCase))
-        {
-            return RespWriter.Error("ERR WATCH inside MULTI is not allowed");
-        }
 
         switch (command.Name.ToUpper())
         {
@@ -545,6 +539,9 @@ public class CommandHandler
             {
                 // For simplicity, we will just return OK for WATCH.
                 // In a real implementation, you would want to handle the watch state.
+                if (clientContext.IsInTransaction)
+                    return RespWriter.Error("ERR WATCH inside MULTI is not allowed");
+                
                 return RespWriter.Ok();
             }
             default:
