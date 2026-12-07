@@ -9,6 +9,7 @@ public class CommandHandler
     private readonly ConcurrentDictionary<string, IRedisValue> _store = new();
     private readonly ConcurrentDictionary<string, ConcurrentQueue<WaitingClient>> _waitingQueue = new();
     private readonly ConcurrentDictionary<string, ConcurrentQueue<TaskCompletionSource<bool>>> _streamWaiters = new();
+    private readonly ConcurrentDictionary<string, long> _keyVersions = new();
 
     public async Task<string> ExecuteAsync(string request, ClientContext clientContext)
     {
@@ -34,6 +35,7 @@ public class CommandHandler
                 return RespWriter.BulkString(message);
         
             case "SET":
+            {
                 DateTimeOffset? expireAt = null;
 
                 if (command.Arguments.Length >= 3)
@@ -48,12 +50,15 @@ public class CommandHandler
                     };
                 }
 
-                _store[command.Arguments[0]] = new RedisString(
+                string key = command.Arguments[0];
+                _store[key] = new RedisString(
                     Value: command.Arguments[1],
                     ExpiredAt: expireAt
                 );
+                MarkKeyModified(key);
 
                 return RespWriter.Ok();
+            }
 
             case "GET":
             {
@@ -101,6 +106,9 @@ public class CommandHandler
                     list.Values.AddRange(remainingValues);
                 }
 
+                if (values.Length > 0)
+                    MarkKeyModified(key);
+
                 return RespWriter.Integer(existingLength + values.Length);
             }
 
@@ -141,6 +149,9 @@ public class CommandHandler
                         list.Values.Insert(0, value);
                     }
                 }
+
+                if (values.Length > 0)
+                    MarkKeyModified(key);
 
                 return RespWriter.Integer(existingLength + values.Length);
             }
@@ -203,7 +214,10 @@ public class CommandHandler
                     list.Values.Count);
 
                 var popped = list.PopLeft(count);
-                
+
+                if (popped.Count > 0)
+                    MarkKeyModified(key);
+
                 return count == 1
                     ? RespWriter.BulkString(popped[0])
                     : RespWriter.Array(popped);
@@ -242,6 +256,7 @@ public class CommandHandler
                         waitingClient.Tcs.TrySetResult((key, immediateValue)))
                     {
                         RemoveWaiter(key, waitingClient);
+                        MarkKeyModified(key);
                         var result = await waitingClient.Tcs.Task;
                         return RespWriter.Array([result.Key, result.Value]);
                     }
@@ -352,7 +367,8 @@ public class CommandHandler
                     fields[field] = value;
                 }
                 stream.Entries.Add(new StreamEntry(streamId, fields));
-                
+                MarkKeyModified(streamKey);
+
                 if (_streamWaiters.TryGetValue(streamKey,
                         out var waiters))
                 {
@@ -479,6 +495,7 @@ public class CommandHandler
                 if (!_store.TryGetValue(key, out var redisValue))
                 {
                     _store[key] = new RedisString("1", null);
+                    MarkKeyModified(key);
                     return RespWriter.Integer(1);
                 }
 
@@ -494,6 +511,7 @@ public class CommandHandler
 
                 var newValue = currentValue + 1;
                 _store[key] = new RedisString(newValue.ToString(), null);
+                MarkKeyModified(key);
                 return RespWriter.Integer((int)newValue);
             }
             
@@ -512,6 +530,18 @@ public class CommandHandler
                     return RespWriter.Error("ERR EXEC without MULTI");
                 }
 
+                foreach (var watched in clientContext.WatchedKeys)
+                {
+                    long currentVersion = _keyVersions.GetValueOrDefault(watched.Key, 0);
+                    if (currentVersion != watched.Value)
+                    {
+                        clientContext.IsInTransaction = false;
+                        clientContext.QueuedCommands.Clear();
+                        clientContext.WatchedKeys.Clear();
+                        return RespWriter.NullArray();
+                    }
+                }
+
                 clientContext.IsInTransaction = false;
                 var response = new List<string>();
 
@@ -521,9 +551,10 @@ public class CommandHandler
                 }
 
                 clientContext.QueuedCommands.Clear();
+                clientContext.WatchedKeys.Clear();
                 return RespWriter.TransactionArray(response);
             }
-            
+
             case "DISCARD":
             {
                 if (!clientContext.IsInTransaction)
@@ -533,16 +564,26 @@ public class CommandHandler
 
                 clientContext.IsInTransaction = false;
                 clientContext.QueuedCommands.Clear();
+                clientContext.WatchedKeys.Clear();
                 return RespWriter.Ok();
             }
-            
+
             case "WATCH":
             {
-                // For simplicity, we will just return OK for WATCH.
-                // In a real implementation, you would want to handle the watch state.
                 if (clientContext.IsInTransaction)
                     return RespWriter.Error("ERR WATCH inside MULTI is not allowed");
-                
+
+                foreach (var key in command.Arguments)
+                {
+                    clientContext.WatchedKeys[key] = _keyVersions.GetValueOrDefault(key, 0);
+                }
+
+                return RespWriter.Ok();
+            }
+
+            case "UNWATCH":
+            {
+                clientContext.WatchedKeys.Clear();
                 return RespWriter.Ok();
             }
             default:
@@ -594,6 +635,11 @@ public class CommandHandler
             var newQueue = new ConcurrentQueue<WaitingClient>(queue.Where(w => w != waiter));
             _waitingQueue[key] = newQueue;
         }
+    }
+
+    private void MarkKeyModified(string key)
+    {
+        _keyVersions.AddOrUpdate(key, 1, (_, version) => version + 1);
     }
 
     private void RemoveStreamWaiter(
