@@ -16,7 +16,8 @@ public class CommandHandler
         
         if (clientContext.IsInTransaction && !command.Name.Equals("EXEC", StringComparison.CurrentCultureIgnoreCase) &&
             !command.Name.Equals("MULTI", StringComparison.CurrentCultureIgnoreCase) && 
-            !command.Name.Equals("DISCARD", StringComparison.CurrentCultureIgnoreCase)
+            !command.Name.Equals("DISCARD", StringComparison.CurrentCultureIgnoreCase) &&
+            !command.Name.Equals("WATCH", StringComparison.CurrentCultureIgnoreCase)
             )
         {
             clientContext.QueuedCommands.Add(request);
