@@ -535,6 +535,12 @@ public class CommandHandler
                 return RespWriter.Ok();
             }
             
+            case "WATCH":
+            {
+                // For simplicity, we will just return OK for WATCH.
+                // In a real implementation, you would want to handle the watch state.
+                return RespWriter.Ok();
+            }
             default:
                 return RespWriter.NullBulkString();
         }
