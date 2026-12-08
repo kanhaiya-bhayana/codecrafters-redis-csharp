@@ -10,7 +10,8 @@ public static class ClientHandler
 {
     public static async Task Handle(
         Socket client,
-        CommandHandler commandHandler)
+        CommandHandler commandHandler,
+        ServerConfiguration serverConfig)
     {
         try
         {
@@ -26,7 +27,7 @@ public static class ClientHandler
                 }
                 // Console.WriteLine($" Curr Thread: {Task.CurrentId}");
                 string request = Encoding.UTF8.GetString(buffer, 0, bytesRead);
-                string response = await commandHandler.ExecuteAsync(request, context);
+                string response = await commandHandler.ExecuteAsync(request, context, serverConfig);
                 
                 client.Send(Encoding.UTF8.GetBytes(response));
             }

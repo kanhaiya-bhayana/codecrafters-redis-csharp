@@ -11,7 +11,7 @@ public class CommandHandler
     private readonly ConcurrentDictionary<string, ConcurrentQueue<TaskCompletionSource<bool>>> _streamWaiters = new();
     private readonly ConcurrentDictionary<string, long> _keyVersions = new();
 
-    public async Task<string> ExecuteAsync(string request, ClientContext clientContext)
+    public async Task<string> ExecuteAsync(string request, ClientContext clientContext, ServerConfiguration serverConfig)
     {
         RedisCommand command = RespParser.Parse(request);
         
@@ -545,7 +545,7 @@ public class CommandHandler
 
                 foreach (var queuedCommand in clientContext.QueuedCommands)
                 {
-                    response.Add(await ExecuteAsync(queuedCommand, clientContext));
+                    response.Add(await ExecuteAsync(queuedCommand, clientContext, serverConfig));
                 }
 
                 ResetTransaction(clientContext);
@@ -591,7 +591,7 @@ public class CommandHandler
                 {
                     return RespWriter.BulkString(
                         "# Replication\r\n" +
-                        "role:master\r\n");
+                        $"role:{serverConfig.Role}\r\n");
                 }
 
                 return RespWriter.BulkString(string.Empty);
