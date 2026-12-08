@@ -581,6 +581,21 @@ public class CommandHandler
                 clientContext.WatchedKeys.Clear();
                 return RespWriter.Ok();
             }
+
+            case "INFO":
+            {
+                string section = command.Arguments.Length > 0 ? command.Arguments[0]
+                    : string.Empty;
+                
+                if (string.Equals(section, "Replication", StringComparison.OrdinalIgnoreCase))
+                {
+                    return RespWriter.BulkString(
+                        "# Replication\r\n" +
+                        "role:master\r\n");
+                }
+
+                return RespWriter.BulkString(string.Empty);
+            }
             default:
                 return RespWriter.NullBulkString();
         }
