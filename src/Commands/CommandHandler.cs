@@ -535,9 +535,7 @@ public class CommandHandler
                     long currentVersion = _keyVersions.GetValueOrDefault(watched.Key, 0);
                     if (currentVersion != watched.Value)
                     {
-                        clientContext.IsInTransaction = false;
-                        clientContext.QueuedCommands.Clear();
-                        clientContext.WatchedKeys.Clear();
+                        ResetTransaction(clientContext);
                         return RespWriter.NullArray();
                     }
                 }
@@ -550,8 +548,7 @@ public class CommandHandler
                     response.Add(await ExecuteAsync(queuedCommand, clientContext));
                 }
 
-                clientContext.QueuedCommands.Clear();
-                clientContext.WatchedKeys.Clear();
+                ResetTransaction(clientContext);
                 return RespWriter.TransactionArray(response);
             }
 
@@ -562,9 +559,7 @@ public class CommandHandler
                     return RespWriter.Error("ERR DISCARD without MULTI");
                 }
 
-                clientContext.IsInTransaction = false;
-                clientContext.QueuedCommands.Clear();
-                clientContext.WatchedKeys.Clear();
+                ResetTransaction(clientContext);
                 return RespWriter.Ok();
             }
 
@@ -737,5 +732,12 @@ public class CommandHandler
         }
 
         return resultEntries;
+    }
+
+    private static void ResetTransaction(ClientContext clientContext)
+    {
+        clientContext.IsInTransaction = false;
+        clientContext.QueuedCommands.Clear();
+        clientContext.WatchedKeys.Clear();
     }
 }
