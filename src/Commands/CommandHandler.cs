@@ -591,7 +591,9 @@ public class CommandHandler
                 {
                     return RespWriter.BulkString(
                         "# Replication\r\n" +
-                        $"role:{serverConfig.Role}\r\n");
+                        $"role:{serverConfig.Role}\r\n" +
+                        $"{serverConfig.Role}_replid: 8371b4fb1155b71f4a04d3e1bc3e18c4a990aeeb\r\n" +
+                        $"{serverConfig.Role}_repl_offset: 0\r\n");
                 }
 
                 return RespWriter.BulkString(string.Empty);
