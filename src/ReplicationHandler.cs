@@ -31,6 +31,11 @@ public static class ReplicationHandler
                 networkStream, 
                 ["REPLCONF", "capa", "psync2"]);
             
+            
+            // Send PSYNC command to master
+            await SendCommandAsync(
+                networkStream,
+                ["PSYNC", "?", "-1"]);
             // Keep the connection alive for subsequent replication steps.
         }
         catch (Exception ex)
@@ -55,7 +60,7 @@ public static class ReplicationHandler
         
         await networkStream.WriteAsync(requestBytes);
         
-        byte[] buffer = new byte[1024];
+        byte[] buffer = new byte[4096];
         
         int bytesRead = await networkStream.ReadAsync(buffer);
 

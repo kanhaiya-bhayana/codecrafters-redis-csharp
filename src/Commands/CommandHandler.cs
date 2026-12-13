@@ -603,6 +603,13 @@ public class CommandHandler
             {
                 return RespWriter.Ok();
             }
+            
+            case "PSYNC":
+            {
+                return RespWriter.SimpleString(
+                    $"FULLRESYNC {serverConfig.ReplicaConfig.ReplicationId} " +
+                    $"{serverConfig.ReplicaConfig.ReplicationOffset}");
+            }
             default:
                 return RespWriter.NullBulkString();
         }
