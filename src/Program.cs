@@ -71,7 +71,8 @@ if (serverConfig.Role == nameof(ServerRole.slave))
         {
             await ReplicationHandler.ConnectToMasterAsync(
                 serverConfig.MasterHost!,
-                serverConfig.MasterPort!.Value);
+                serverConfig.MasterPort!.Value,
+                port);
         }
         catch (Exception ex)
         {

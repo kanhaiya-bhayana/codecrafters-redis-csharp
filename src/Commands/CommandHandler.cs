@@ -598,6 +598,11 @@ public class CommandHandler
 
                 return RespWriter.BulkString(string.Empty);
             }
+            
+            case "REPLCONF":
+            {
+                return RespWriter.Ok();
+            }
             default:
                 return RespWriter.NullBulkString();
         }

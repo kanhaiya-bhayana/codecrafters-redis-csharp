@@ -5,7 +5,10 @@ namespace codecrafters_redis;
 
 public static class ReplicationHandler
 {
-    public static async Task ConnectToMasterAsync(string masterHost, int masterPort)
+    public static async Task ConnectToMasterAsync(
+        string masterHost, 
+        int masterPort,
+        int replicaPort)
     {
         try
         {
@@ -13,24 +16,57 @@ public static class ReplicationHandler
             
             await tcpClient.ConnectAsync(masterHost, masterPort);
             
-            using var networkStream = tcpClient.GetStream();
+            NetworkStream networkStream = tcpClient.GetStream();
             
-            string pingCommand = "*1\r\n$4\r\nPING\r\n";
+            // Send PING command to master
+            await SendCommandAsync(networkStream, ["PING"]);
             
-            byte[] pingBytes = System.Text.Encoding.UTF8.GetBytes(pingCommand);
+            // Send REPLCONF listening-port
+            await SendCommandAsync(
+                networkStream, 
+                ["REPLCONF", "listening-port", replicaPort.ToString()]);
             
-            await networkStream.WriteAsync(pingBytes);
+            // Send REPLCONF capa psync2
+            await SendCommandAsync(
+                networkStream, 
+                ["REPLCONF", "capa", "psync2"]);
             
-            byte[] buffer = new byte[1024];
-            
-            int read = await networkStream.ReadAsync(buffer);
-            
-            string response = Encoding.UTF8.GetString(buffer, 0, read);
-            Console.WriteLine($"Response from master: {response}");
+            // Keep the connection alive for subsequent replication steps.
         }
         catch (Exception ex)
         {
             Console.WriteLine($"Error connecting to master: {ex.Message}");
         }
     }
+    
+    private static async Task SendCommandAsync(NetworkStream networkStream, string[] arguments)
+    {
+        var request = new StringBuilder();
+        
+        request.Append($"*{arguments.Length}\r\n");
+
+        foreach (var argument in arguments)
+        {
+            int length = Encoding.UTF8.GetByteCount(argument);
+            request.Append($"${length}\r\n{argument}\r\n");
+        }
+        
+        byte[] requestBytes = Encoding.UTF8.GetBytes(request.ToString());
+        
+        await networkStream.WriteAsync(requestBytes);
+        
+        byte[] buffer = new byte[1024];
+        
+        int bytesRead = await networkStream.ReadAsync(buffer);
+
+        if (bytesRead == 0)
+        {
+            throw new IOException("Master closed the connection");
+        }
+        
+        string response = Encoding.UTF8.GetString(buffer, 0, bytesRead);
+        
+        Console.WriteLine($"{arguments[0]} response {response.Trim()}");
+    }
+    
 }
