@@ -1,47 +1,97 @@
 using System.Net;
 using System.Net.Sockets;
+using codecrafters_redis;
 using codecrafters_redis.Commands;
 using codecrafters_redis.DTOs;
 using codecrafters_redis.Networking;
 
 Console.WriteLine("Logs from your program will appear here!");
 
-int defaultPort = 6379;
+var serverConfig = new ServerConfiguration();
 
-var portIndex = Array.IndexOf(args, "--port");
-if (portIndex != -1 && portIndex + 1 < args.Length)
+// Parse port
+int port = serverConfig.Port;
+
+int portIndex = Array.IndexOf(args, "--port");
+
+if (portIndex >= 0)
 {
-    if (!int.TryParse(args[portIndex + 1], out defaultPort))
+    if (portIndex + 1 >= args.Length ||
+        !int.TryParse(args[portIndex + 1], out port) ||
+        port is < 1 or > 65535)
     {
-        Console.WriteLine($"Invalid port number: {args[portIndex + 1]}");
+        Console.WriteLine("Invalid port argument.");
         return;
     }
 }
 
-var replicationIndex = Array.IndexOf(args, "--replicaof");
-ServerConfiguration serverConfig = new ServerConfiguration();
-if (replicationIndex != -1 && replicationIndex< args.Length)
-{
-    var masterHost = args[replicationIndex + 1].Split(" ");
-    
-    serverConfig.Role = nameof(ServerRole.slave);
+// Parse replica configuration
+int replicaIndex = Array.IndexOf(args, "--replicaof");
 
-    Console.WriteLine($"Starting server on port {defaultPort} as a replica of {masterHost[0]}:{masterHost[1]}...");
+if (replicaIndex >= 0)
+{
+    string[] masterDetails = args[(replicaIndex + 1)..]
+        .TakeWhile(arg => !arg.StartsWith("--"))
+        .SelectMany(arg => arg.Split(
+            ' ',
+            StringSplitOptions.RemoveEmptyEntries))
+        .ToArray();
+
+    if (masterDetails.Length != 2 ||
+        !int.TryParse(masterDetails[1], out int masterPort) ||
+        masterPort is < 1 or > 65535)
+    {
+        Console.WriteLine("Invalid --replicaof configuration.");
+        return;
+    }
+
+    serverConfig.Role = nameof(ServerRole.slave);
+    serverConfig.MasterHost = masterDetails[0];
+    serverConfig.MasterPort = masterPort;
 }
 else
 {
     serverConfig.Role = nameof(ServerRole.master);
-    Console.WriteLine($"Starting server on port {defaultPort} as a {serverConfig.Role}...");
 }
 
-TcpListener server = new TcpListener(IPAddress.Any, defaultPort);
-Console.WriteLine($"Starting server on port {defaultPort}...");
+// Start TCP server
+TcpListener server = new(IPAddress.Any, port);
+
 server.Start();
 
+Console.WriteLine(
+    $"Server started on port {port} as {serverConfig.Role}");
+
+// Connect to master if replica
+if (serverConfig.Role == nameof(ServerRole.slave))
+{
+    _ = Task.Run(async () =>
+    {
+        try
+        {
+            await ReplicationHandler.ConnectToMasterAsync(
+                serverConfig.MasterHost!,
+                serverConfig.MasterPort!.Value);
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine(
+                $"Replication connection failed: {ex.Message}");
+        }
+    });
+}
+
+// Shared command handler
 var commandHandler = new CommandHandler();
+
+// Accept clients
 while (true)
 {
     var client = server.AcceptSocket();
+
     _ = Task.Run(() =>
-        ClientHandler.Handle(client, commandHandler, serverConfig));
+        ClientHandler.Handle(
+            client,
+            commandHandler,
+            serverConfig));
 }
