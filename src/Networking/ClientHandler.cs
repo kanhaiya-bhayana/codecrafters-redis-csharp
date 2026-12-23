@@ -15,7 +15,7 @@ public static class ClientHandler
     {
         try
         {
-            byte[] buffer = new byte[1024];
+            byte[] buffer = new byte[4096];
             var context = new ClientContext();
             while (true)
             {
