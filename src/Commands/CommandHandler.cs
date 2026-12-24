@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using codecrafters_redis.DTOs;
+using codecrafters_redis.Protocol;
 using codecrafters_redis.Utils;
 
 namespace codecrafters_redis.Commands;

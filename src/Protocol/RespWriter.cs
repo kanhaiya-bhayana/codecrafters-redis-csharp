@@ -1,7 +1,7 @@
 using System.Text;
 using codecrafters_redis.DTOs;
 
-namespace codecrafters_redis.Utils;
+namespace codecrafters_redis.Protocol;
 
 public static class RespWriter
 {
@@ -13,6 +13,9 @@ public static class RespWriter
 
     public static string BulkString(string value) =>
         $"${value.Length}\r\n{value}\r\n";
+
+    public static string BulkStringWithoutTrailing(string value) =>
+        $"${value.Length}\r\n{value}";
 
     public static string NullBulkString() =>
         "$-1\r\n";
