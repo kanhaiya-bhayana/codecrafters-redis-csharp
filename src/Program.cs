@@ -4,6 +4,7 @@ using codecrafters_redis;
 using codecrafters_redis.Commands;
 using codecrafters_redis.DTOs;
 using codecrafters_redis.Networking;
+using codecrafters_redis.Replication;
 
 Console.WriteLine("Logs from your program will appear here!");
 
@@ -62,6 +63,10 @@ server.Start();
 Console.WriteLine(
     $"Server started on port {port} as {serverConfig.Role}");
 
+// Shared command handler
+ReplicationManager replicationManager = new();
+var commandHandler = new CommandHandler(replicationManager);
+
 // Connect to master if replica
 if (serverConfig.Role == nameof(ServerRole.slave))
 {
@@ -72,7 +77,9 @@ if (serverConfig.Role == nameof(ServerRole.slave))
             await ReplicationHandler.ConnectToMasterAsync(
                 serverConfig.MasterHost!,
                 serverConfig.MasterPort!.Value,
-                port);
+                port,
+                commandHandler,
+                serverConfig);
         }
         catch (Exception ex)
         {
@@ -82,8 +89,6 @@ if (serverConfig.Role == nameof(ServerRole.slave))
     });
 }
 
-// Shared command handler
-var commandHandler = new CommandHandler();
 
 // Accept clients
 while (true)
@@ -94,5 +99,6 @@ while (true)
         ClientHandler.Handle(
             client,
             commandHandler,
-            serverConfig));
+            serverConfig,
+            replicationManager));
 }

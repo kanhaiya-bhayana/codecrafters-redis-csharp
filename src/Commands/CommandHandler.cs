@@ -1,11 +1,13 @@
 using System.Collections.Concurrent;
+using System.Text;
 using codecrafters_redis.DTOs;
 using codecrafters_redis.Protocol;
+using codecrafters_redis.Replication;
 using codecrafters_redis.Utils;
 
 namespace codecrafters_redis.Commands;
 
-public class CommandHandler
+public class CommandHandler(ReplicationManager replicationManager)
 {
     private readonly ConcurrentDictionary<string, IRedisValue> _store = new();
     private readonly ConcurrentDictionary<string, ConcurrentQueue<WaitingClient>> _waitingQueue = new();
@@ -26,11 +28,49 @@ public class CommandHandler
             return RespWriter.SimpleString("QUEUED");
         }
 
+        string response = await ExecuteCommandAsync(command, clientContext, serverConfig);
+
+        if (!serverConfig.IsReplica &&
+            IsWriteCommand(command.Name) &&
+            !response.StartsWith("-", StringComparison.Ordinal))
+        {
+            byte[] bytes = EncodeCommand(command.Name, command.Arguments);
+            await replicationManager.PropagateAsync(bytes);
+        }
+
+        return response;
+    }
+
+    private static bool IsWriteCommand(string commandName) =>
+        commandName.Equals("SET", StringComparison.OrdinalIgnoreCase) ||
+        commandName.Equals("INCR", StringComparison.OrdinalIgnoreCase) ||
+        commandName.Equals("RPUSH", StringComparison.OrdinalIgnoreCase) ||
+        commandName.Equals("LPUSH", StringComparison.OrdinalIgnoreCase) ||
+        commandName.Equals("LPOP", StringComparison.OrdinalIgnoreCase) ||
+        commandName.Equals("XADD", StringComparison.OrdinalIgnoreCase);
+
+    private static byte[] EncodeCommand(string commandName, IEnumerable<string> arguments)
+    {
+        var encoded = new StringBuilder();
+        var items = new[] { commandName }.Concat(arguments).ToArray();
+        encoded.Append($"*{items.Length}\r\n");
+
+        foreach (string item in items)
+        {
+            int byteLength = Encoding.UTF8.GetByteCount(item);
+            encoded.Append($"${byteLength}\r\n{item}\r\n");
+        }
+
+        return Encoding.UTF8.GetBytes(encoded.ToString());
+    }
+
+    private async Task<string> ExecuteCommandAsync(RedisCommand command, ClientContext clientContext, ServerConfiguration serverConfig)
+    {
         switch (command.Name.ToUpper())
         {
             case "PING":
                 return RespWriter.SimpleString("PONG");
-        
+
             case "ECHO":
                 string message = command.Arguments[0];
                 return RespWriter.BulkString(message);
@@ -599,27 +639,30 @@ public class CommandHandler
 
                 return RespWriter.BulkString(string.Empty);
             }
-            
+
             case "REPLCONF":
             {
                 return RespWriter.Ok();
             }
-            
+
             case "PSYNC":
             {
                 return RespWriter.SimpleString(
                     $"FULLRESYNC {serverConfig.ReplicaConfig.ReplicationId} " +
                     $"{serverConfig.ReplicaConfig.ReplicationOffset}");
             }
+
             default:
                 return RespWriter.NullBulkString();
         }
     }
+
     private static StreamId GenerateIdForTimeStamp(RedisStream stream, long timestamp)
     {
         var entriesWithSameTimestamp = stream.Entries
             .Where(e => e.Id.TimeStamp == timestamp)
             .ToList();
+
         
         if (entriesWithSameTimestamp.Count == 0)
         {
@@ -682,13 +725,15 @@ public class CommandHandler
             }
         }
     }
+
     
     private static StreamId GenerateStreamId()
     {
         long timestamp = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-        long sequence = 0; // For simplicity, we can keep this as 0. In a real implementation, you would want to increment this for each entry added in the same millisecond.
+        long sequence = 0; // For simplicity, we can keep this as 0. In a real implementation, we would increment this for each entry added in the same millisecond.
         return new StreamId(timestamp, sequence);
     }
+
     
     private static StreamId ParseStreamId(string id)
     {
@@ -697,6 +742,7 @@ public class CommandHandler
         long sequence = long.Parse(parts[1]);
         return new StreamId(timestamp, sequence);
     }
+
     
     private static StreamId ParseRangeId(string id, bool isStart)
     {
@@ -704,19 +750,19 @@ public class CommandHandler
         {
             return isStart ? new StreamId(0, 0) : new StreamId(long.MaxValue, long.MaxValue);
         }
-        
+
         if (id == "+")
         {
             return isStart ? new StreamId(long.MinValue, long.MinValue) : new StreamId(long.MaxValue, long.MaxValue);
         }
-        
+
         var parts = id.Split('-');
         
         var timestampPart = long.Parse(parts[0]);
         
         if (parts.Length == 2)
             return new StreamId(timestampPart, long.Parse(parts[1]));
-        
+
         return new StreamId(timestampPart, isStart ? 0 : long.MaxValue);
     }
 
@@ -752,11 +798,10 @@ public class CommandHandler
             }
 
             StreamId lastStreamId = ParseStreamId(lastId);
-
             var entriesAfterLastId = stream.Entries
                 .Where(entry => entry.Id.CompareTo(lastStreamId) > 0)
                 .ToList();
-            
+
             if (entriesAfterLastId.Count > 0)
                 resultEntries.Add(new StreamReadResult(streamKey, entriesAfterLastId));
         }

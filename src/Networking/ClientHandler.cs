@@ -4,7 +4,6 @@ using codecrafters_redis.Commands;
 using codecrafters_redis.DTOs;
 using codecrafters_redis.Replication;
 using codecrafters_redis.Utils;
-using Microsoft.VisualBasic;
 
 namespace codecrafters_redis.Networking;
 
@@ -13,7 +12,8 @@ public static class ClientHandler
     public static async Task Handle(
         Socket client,
         CommandHandler commandHandler,
-        ServerConfiguration serverConfig)
+        ServerConfiguration serverConfig,
+        ReplicationManager replicationManager)
     {
         try
         {
@@ -35,6 +35,9 @@ public static class ClientHandler
                 if (command.Name.Equals("PSYNC", StringComparison.OrdinalIgnoreCase))
                 {
                     await SendFullResyncAsync(client, serverConfig);
+
+                    replicationManager.RegisterReplica(client);
+
                     continue;
                 }
                 string response = await commandHandler.ExecuteAsync(request, context, serverConfig);
@@ -42,7 +45,23 @@ public static class ClientHandler
                 client.Send(Encoding.UTF8.GetBytes(response));
             }
         }
+        catch (SocketException ex) when (
+            ex.SocketErrorCode == SocketError.ConnectionReset ||
+            ex.SocketErrorCode == SocketError.ConnectionAborted)
+        {
+            Console.WriteLine(
+                $"Client disconnected: {ex.SocketErrorCode}");
+        }
+        catch (ObjectDisposedException)
+        {
+            Console.WriteLine("Socket was already closed.");
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Unexpected error: {ex}");
+        }
         finally{
+            replicationManager.RemoveReplica(client);
             client.Close();
         }
     }
@@ -56,17 +75,30 @@ public static class ClientHandler
             $"+FULLRESYNC {config.ReplicaConfig.ReplicationId} " +
             $"{config.ReplicaConfig.ReplicationOffset}\r\n";
         
-        await client.SendAsync(Encoding.UTF8.GetBytes(fullResync));
+        await SendAllAsync(client, Encoding.UTF8.GetBytes(fullResync));
         
         // Step 2: Send RDB file
         byte[] rdbFile = EmptyRdb.GetBytes();
         
         string header = $"${rdbFile.Length}\r\n";
         
-        await client.SendAsync(
-            Encoding.ASCII.GetBytes(header));
+        await SendAllAsync(client, Encoding.ASCII.GetBytes(header));
         
         // Step 3: Send raw binary payload
-        await client.SendAsync(rdbFile);
+        await SendAllAsync(client, rdbFile);
+    }
+
+    private static async Task SendAllAsync(Socket client, byte[] bytes)
+    {
+        int sent = 0;
+        while (sent < bytes.Length)
+        {
+            int count = await client.SendAsync(
+                bytes.AsMemory(sent),
+                SocketFlags.None);
+            if (count == 0)
+                throw new IOException("Socket closed while sending replication data.");
+            sent += count;
+        }
     }
 }

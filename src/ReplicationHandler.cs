@@ -1,77 +1,154 @@
+using System.Globalization;
 using System.Net.Sockets;
 using System.Text;
+using codecrafters_redis.Commands;
+using codecrafters_redis.DTOs;
 
 namespace codecrafters_redis;
 
 public static class ReplicationHandler
 {
     public static async Task ConnectToMasterAsync(
-        string masterHost, 
+        string masterHost,
         int masterPort,
-        int replicaPort)
+        int replicaPort,
+        CommandHandler commandHandler,
+        ServerConfiguration serverConfig)
     {
-        try
+        using TcpClient tcpClient = new();
+        await tcpClient.ConnectAsync(masterHost, masterPort);
+
+        NetworkStream stream = tcpClient.GetStream();
+        await SendCommandAsync(stream, ["PING"]);
+        await SendCommandAsync(stream, ["REPLCONF", "listening-port", replicaPort.ToString()]);
+        await SendCommandAsync(stream, ["REPLCONF", "capa", "psync2"]);
+        string fullResync = await SendCommandAsync(stream, ["PSYNC", "?", "-1"]);
+
+        if (!fullResync.StartsWith("+FULLRESYNC ", StringComparison.Ordinal))
         {
-            using TcpClient tcpClient = new();
-            
-            await tcpClient.ConnectAsync(masterHost, masterPort);
-            
-            NetworkStream networkStream = tcpClient.GetStream();
-            
-            // Send PING command to master
-            await SendCommandAsync(networkStream, ["PING"]);
-            
-            // Send REPLCONF listening-port
-            await SendCommandAsync(
-                networkStream, 
-                ["REPLCONF", "listening-port", replicaPort.ToString()]);
-            
-            // Send REPLCONF capa psync2
-            await SendCommandAsync(
-                networkStream, 
-                ["REPLCONF", "capa", "psync2"]);
-            
-            
-            // Send PSYNC command to master
-            await SendCommandAsync(
-                networkStream,
-                ["PSYNC", "?", "-1"]);
-            // Keep the connection alive for subsequent replication steps.
+            throw new IOException($"Unexpected PSYNC response: {fullResync}");
         }
-        catch (Exception ex)
+
+        string rdbHeader = await ReadLineAsync(stream);
+        if (!rdbHeader.StartsWith('$') ||
+            !int.TryParse(rdbHeader.AsSpan(1), NumberStyles.None, CultureInfo.InvariantCulture, out int rdbLength))
         {
-            Console.WriteLine($"Error connecting to master: {ex.Message}");
+            throw new IOException($"Invalid RDB bulk length: {rdbHeader}");
+        }
+
+        await ReadExactlyAsync(stream, rdbLength);
+
+        Console.WriteLine("Replication handshake complete; waiting for master writes.");
+        var replicationContext = new ClientContext();
+
+        while (true)
+        {
+            string? request = await ReadCommandAsync(stream);
+            if (request is null)
+                return;
+
+            await commandHandler.ExecuteAsync(request, replicationContext, serverConfig);
         }
     }
-    
-    private static async Task SendCommandAsync(NetworkStream networkStream, string[] arguments)
+
+    private static async Task<string> SendCommandAsync(NetworkStream stream, string[] arguments)
     {
         var request = new StringBuilder();
-        
         request.Append($"*{arguments.Length}\r\n");
 
-        foreach (var argument in arguments)
+        foreach (string argument in arguments)
         {
             int length = Encoding.UTF8.GetByteCount(argument);
             request.Append($"${length}\r\n{argument}\r\n");
         }
-        
-        byte[] requestBytes = Encoding.UTF8.GetBytes(request.ToString());
-        
-        await networkStream.WriteAsync(requestBytes);
-        
-        byte[] buffer = new byte[4096];
-        
-        int bytesRead = await networkStream.ReadAsync(buffer);
 
-        if (bytesRead == 0)
-        {
-            throw new IOException("Master closed the connection");
-        }
-        
-        string response = Encoding.UTF8.GetString(buffer, 0, bytesRead);
-        
-        Console.WriteLine($"{arguments[0]} response {response.Trim()}");
+        await stream.WriteAsync(Encoding.UTF8.GetBytes(request.ToString()));
+        string response = await ReadLineAsync(stream);
+        Console.WriteLine($"{arguments[0]} response {response}");
+        return response;
     }
-    
+
+    private static async Task<string?> ReadCommandAsync(NetworkStream stream)
+    {
+        string? arrayHeader = await ReadLineOrEndAsync(stream);
+        if (arrayHeader is null)
+            return null;
+
+        if (!arrayHeader.StartsWith('*') ||
+            !int.TryParse(arrayHeader.AsSpan(1), NumberStyles.None, CultureInfo.InvariantCulture, out int count))
+        {
+            throw new IOException($"Expected RESP array, received: {arrayHeader}");
+        }
+
+        var arguments = new string[count];
+        for (int i = 0; i < count; i++)
+        {
+            string bulkHeader = await ReadLineAsync(stream);
+            if (!bulkHeader.StartsWith('$') ||
+                !int.TryParse(bulkHeader.AsSpan(1), NumberStyles.None, CultureInfo.InvariantCulture, out int length))
+            {
+                throw new IOException($"Expected RESP bulk string, received: {bulkHeader}");
+            }
+
+            byte[] value = await ReadExactlyAsync(stream, length);
+            await ReadExactlyAsync(stream, 2);
+            arguments[i] = Encoding.UTF8.GetString(value);
+        }
+
+        var encoded = new StringBuilder();
+        encoded.Append($"*{arguments.Length}\r\n");
+        foreach (string argument in arguments)
+        {
+            int byteLength = Encoding.UTF8.GetByteCount(argument);
+            encoded.Append($"${byteLength}\r\n{argument}\r\n");
+        }
+
+        return encoded.ToString();
+    }
+
+    private static async Task<string> ReadLineAsync(NetworkStream stream)
+    {
+        return await ReadLineOrEndAsync(stream)
+               ?? throw new EndOfStreamException("Master closed the replication connection.");
+    }
+
+    private static async Task<string?> ReadLineOrEndAsync(NetworkStream stream)
+    {
+        var line = new List<byte>();
+        byte[] oneByte = new byte[1];
+
+        while (true)
+        {
+            int read = await stream.ReadAsync(oneByte);
+            if (read == 0)
+            {
+                if (line.Count == 0)
+                    return null;
+                throw new EndOfStreamException("Connection ended in the middle of a RESP line.");
+            }
+
+            line.Add(oneByte[0]);
+            int length = line.Count;
+            if (length >= 2 && line[length - 2] == '\r' && line[length - 1] == '\n')
+            {
+                return Encoding.UTF8.GetString(line.Take(length - 2).ToArray());
+            }
+        }
+    }
+
+    private static async Task<byte[]> ReadExactlyAsync(NetworkStream stream, int length)
+    {
+        byte[] result = new byte[length];
+        int readTotal = 0;
+
+        while (readTotal < length)
+        {
+            int read = await stream.ReadAsync(result.AsMemory(readTotal, length - readTotal));
+            if (read == 0)
+                throw new EndOfStreamException("Master closed the replication connection.");
+            readTotal += read;
+        }
+
+        return result;
+    }
 }
