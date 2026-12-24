@@ -54,7 +54,7 @@ public static class ClientHandler
         // Step 1: FULLRESYNC
         string fullResync = 
             $"+FULLRESYNC {config.ReplicaConfig.ReplicationId} " +
-            $"{config.ReplicaConfig.ReplicationOffset}";
+            $"{config.ReplicaConfig.ReplicationOffset}\r\n";
         
         await client.SendAsync(Encoding.UTF8.GetBytes(fullResync));
         
