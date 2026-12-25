@@ -1,9 +1,7 @@
 using System.Collections.Concurrent;
-using System.Text;
 using codecrafters_redis.DTOs;
 using codecrafters_redis.Protocol;
 using codecrafters_redis.Replication;
-using codecrafters_redis.Utils;
 
 namespace codecrafters_redis.Commands;
 
@@ -34,7 +32,8 @@ public class CommandHandler(ReplicationManager replicationManager)
             IsWriteCommand(command.Name) &&
             !response.StartsWith("-", StringComparison.Ordinal))
         {
-            byte[] bytes = EncodeCommand(command.Name, command.Arguments);
+            byte[] bytes = RespCommandEncoder.EncodeCommand(
+                new[] { command.Name }.Concat(command.Arguments));
             await replicationManager.PropagateAsync(bytes);
         }
 
@@ -49,20 +48,6 @@ public class CommandHandler(ReplicationManager replicationManager)
         commandName.Equals("LPOP", StringComparison.OrdinalIgnoreCase) ||
         commandName.Equals("XADD", StringComparison.OrdinalIgnoreCase);
 
-    private static byte[] EncodeCommand(string commandName, IEnumerable<string> arguments)
-    {
-        var encoded = new StringBuilder();
-        var items = new[] { commandName }.Concat(arguments).ToArray();
-        encoded.Append($"*{items.Length}\r\n");
-
-        foreach (string item in items)
-        {
-            int byteLength = Encoding.UTF8.GetByteCount(item);
-            encoded.Append($"${byteLength}\r\n{item}\r\n");
-        }
-
-        return Encoding.UTF8.GetBytes(encoded.ToString());
-    }
 
     private async Task<string> ExecuteCommandAsync(RedisCommand command, ClientContext clientContext, ServerConfiguration serverConfig)
     {

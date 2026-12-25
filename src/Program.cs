@@ -74,7 +74,7 @@ if (serverConfig.Role == nameof(ServerRole.slave))
     {
         try
         {
-            await ReplicationHandler.ConnectToMasterAsync(
+            await ReplicaConnection.ConnectToMasterAsync(
                 serverConfig.MasterHost!,
                 serverConfig.MasterPort!.Value,
                 port,

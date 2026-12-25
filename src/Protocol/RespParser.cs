@@ -1,6 +1,6 @@
 using codecrafters_redis.DTOs;
 
-namespace codecrafters_redis.Utils;
+namespace codecrafters_redis.Protocol;
 
 public static class RespParser
 {

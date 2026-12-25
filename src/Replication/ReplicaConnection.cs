@@ -3,10 +3,11 @@ using System.Net.Sockets;
 using System.Text;
 using codecrafters_redis.Commands;
 using codecrafters_redis.DTOs;
+using codecrafters_redis.Protocol;
 
-namespace codecrafters_redis;
+namespace codecrafters_redis.Replication;
 
-public static class ReplicationHandler
+public static class ReplicaConnection
 {
     public static async Task ConnectToMasterAsync(
         string masterHost,
@@ -46,6 +47,18 @@ public static class ReplicationHandler
             string? request = await ReadCommandAsync(stream);
             if (request is null)
                 return;
+            
+            RedisCommand command = RespParser.Parse(request);
+            
+            if (command.Name.Equals("REPLCONF", StringComparison.OrdinalIgnoreCase) &&
+                command.Arguments.Length >= 2 &&
+                command.Arguments[0].Equals("GETACK", StringComparison.OrdinalIgnoreCase) &&
+                command.Arguments[1].Equals("*", StringComparison.Ordinal))
+            {
+                await stream.WriteAsync(RespCommandEncoder.EncodeCommand(["REPLCONF", "ACK", "0"]));
+                continue;
+            }
+            
 
             await commandHandler.ExecuteAsync(request, replicationContext, serverConfig);
         }
@@ -53,16 +66,7 @@ public static class ReplicationHandler
 
     private static async Task<string> SendCommandAsync(NetworkStream stream, string[] arguments)
     {
-        var request = new StringBuilder();
-        request.Append($"*{arguments.Length}\r\n");
-
-        foreach (string argument in arguments)
-        {
-            int length = Encoding.UTF8.GetByteCount(argument);
-            request.Append($"${length}\r\n{argument}\r\n");
-        }
-
-        await stream.WriteAsync(Encoding.UTF8.GetBytes(request.ToString()));
+        await stream.WriteAsync(RespCommandEncoder.EncodeCommand(arguments));
         string response = await ReadLineAsync(stream);
         Console.WriteLine($"{arguments[0]} response {response}");
         return response;
@@ -95,15 +99,8 @@ public static class ReplicationHandler
             arguments[i] = Encoding.UTF8.GetString(value);
         }
 
-        var encoded = new StringBuilder();
-        encoded.Append($"*{arguments.Length}\r\n");
-        foreach (string argument in arguments)
-        {
-            int byteLength = Encoding.UTF8.GetByteCount(argument);
-            encoded.Append($"${byteLength}\r\n{argument}\r\n");
-        }
-
-        return encoded.ToString();
+        return Encoding.UTF8.GetString(
+            RespCommandEncoder.EncodeCommand(arguments));
     }
 
     private static async Task<string> ReadLineAsync(NetworkStream stream)

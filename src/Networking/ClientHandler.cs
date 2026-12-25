@@ -2,8 +2,8 @@ using System.Net.Sockets;
 using System.Text;
 using codecrafters_redis.Commands;
 using codecrafters_redis.DTOs;
+using codecrafters_redis.Protocol;
 using codecrafters_redis.Replication;
-using codecrafters_redis.Utils;
 
 namespace codecrafters_redis.Networking;
 
