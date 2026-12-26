@@ -61,6 +61,8 @@ public static class ReplicaConnection
                 long offset = serverConfig.ReplicaConfig.ReplicationOffset;
                 await stream.WriteAsync(RespCommandEncoder.EncodeCommand([
                     "REPLCONF", "ACK", offset.ToString(CultureInfo.InvariantCulture)]));
+
+                serverConfig.ReplicaConfig.ReplicationOffset += bytesRead;
                 continue;
             }
 
