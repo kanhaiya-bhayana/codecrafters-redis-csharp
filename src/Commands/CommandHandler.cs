@@ -636,6 +636,16 @@ public class CommandHandler(ReplicationManager replicationManager)
                     $"FULLRESYNC {serverConfig.ReplicaConfig.ReplicationId} " +
                     $"{serverConfig.ReplicaConfig.ReplicationOffset}");
             }
+            
+            case "WAIT":
+            {
+                int numReplicas = int.Parse(command.Arguments[0]);
+                int timeout = int.Parse(command.Arguments[1]);
+
+                // For simplicity, we will just return 0 for WAIT.
+                // In a real implementation, you would want to track the number of replicas that have acknowledged the write.
+                return RespWriter.Integer(0);
+            }
 
             default:
                 return RespWriter.NullBulkString();
