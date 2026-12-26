@@ -55,12 +55,17 @@ public static class ReplicaConnection
                 command.Arguments[0].Equals("GETACK", StringComparison.OrdinalIgnoreCase) &&
                 command.Arguments[1].Equals("*", StringComparison.Ordinal))
             {
-                await stream.WriteAsync(RespCommandEncoder.EncodeCommand(["REPLCONF", "ACK", "0"]));
+                long offset = serverConfig.ReplicaConfig.ReplicationOffset;
+                await stream.WriteAsync(RespCommandEncoder.EncodeCommand([
+                    "REPLCONF", "ACK", offset.ToString(CultureInfo.InvariantCulture)]));
                 continue;
             }
             
 
             await commandHandler.ExecuteAsync(request, replicationContext, serverConfig);
+
+            int processedBytes = Encoding.UTF8.GetByteCount(request);
+            serverConfig.ReplicaConfig.ReplicationOffset += processedBytes;
         }
     }
 
