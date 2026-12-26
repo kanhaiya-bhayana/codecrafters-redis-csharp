@@ -44,12 +44,15 @@ public static class ReplicaConnection
 
         while (true)
         {
-            string? request = await ReadCommandAsync(stream);
-            if (request is null)
+            var readResult = await ReadCommandAsync(stream);
+            if (readResult is null)
                 return;
-            
+
+            string request = readResult.Value.Request;
+            int bytesRead = readResult.Value.BytesRead;
+
             RedisCommand command = RespParser.Parse(request);
-            
+
             if (command.Name.Equals("REPLCONF", StringComparison.OrdinalIgnoreCase) &&
                 command.Arguments.Length >= 2 &&
                 command.Arguments[0].Equals("GETACK", StringComparison.OrdinalIgnoreCase) &&
@@ -60,12 +63,10 @@ public static class ReplicaConnection
                     "REPLCONF", "ACK", offset.ToString(CultureInfo.InvariantCulture)]));
                 continue;
             }
-            
 
             await commandHandler.ExecuteAsync(request, replicationContext, serverConfig);
 
-            int processedBytes = Encoding.UTF8.GetByteCount(request);
-            serverConfig.ReplicaConfig.ReplicationOffset += processedBytes;
+            serverConfig.ReplicaConfig.ReplicationOffset += bytesRead;
         }
     }
 
@@ -77,11 +78,13 @@ public static class ReplicaConnection
         return response;
     }
 
-    private static async Task<string?> ReadCommandAsync(NetworkStream stream)
+    private static async Task<(string Request, int BytesRead)?> ReadCommandAsync(NetworkStream stream)
     {
         string? arrayHeader = await ReadLineOrEndAsync(stream);
         if (arrayHeader is null)
             return null;
+
+        int bytesRead = Encoding.UTF8.GetByteCount(arrayHeader) + 2;
 
         if (!arrayHeader.StartsWith('*') ||
             !int.TryParse(arrayHeader.AsSpan(1), NumberStyles.None, CultureInfo.InvariantCulture, out int count))
@@ -93,6 +96,8 @@ public static class ReplicaConnection
         for (int i = 0; i < count; i++)
         {
             string bulkHeader = await ReadLineAsync(stream);
+            bytesRead += Encoding.UTF8.GetByteCount(bulkHeader) + 2;
+
             if (!bulkHeader.StartsWith('$') ||
                 !int.TryParse(bulkHeader.AsSpan(1), NumberStyles.None, CultureInfo.InvariantCulture, out int length))
             {
@@ -101,11 +106,14 @@ public static class ReplicaConnection
 
             byte[] value = await ReadExactlyAsync(stream, length);
             await ReadExactlyAsync(stream, 2);
+            bytesRead += length + 2;
             arguments[i] = Encoding.UTF8.GetString(value);
         }
 
-        return Encoding.UTF8.GetString(
+        string request = Encoding.UTF8.GetString(
             RespCommandEncoder.EncodeCommand(arguments));
+
+        return (request, bytesRead);
     }
 
     private static async Task<string> ReadLineAsync(NetworkStream stream)
