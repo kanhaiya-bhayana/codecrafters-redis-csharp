@@ -41,7 +41,6 @@ public class CommandHandler(ReplicationManager replicationManager)
     }
 
     private static bool IsWriteCommand(string commandName) =>
-        commandName.Equals("PING", StringComparison.OrdinalIgnoreCase) ||
         commandName.Equals("SET", StringComparison.OrdinalIgnoreCase) ||
         commandName.Equals("INCR", StringComparison.OrdinalIgnoreCase) ||
         commandName.Equals("RPUSH", StringComparison.OrdinalIgnoreCase) ||
@@ -611,13 +610,13 @@ public class CommandHandler(ReplicationManager replicationManager)
 
             case "INFO":
             {
-                string section = command.Arguments.Length > 0 ? command.Arguments[0]
+                string section = command.Arguments.Length > 0
+                    ? command.Arguments[0]
                     : string.Empty;
-                
+
                 if (string.Equals(section, "Replication", StringComparison.OrdinalIgnoreCase))
                 {
                     return RespWriter.BulkString(
-                        // "# Replication\r\n" +
                         $"role:{serverConfig.Role}\r\n" +
                         $"{serverConfig.Role}_replid:{serverConfig.ReplicaConfig.ReplicationId}\r\n" +
                         $"{serverConfig.Role}_repl_offset:{serverConfig.ReplicaConfig.ReplicationOffset}\r\n");
@@ -637,7 +636,7 @@ public class CommandHandler(ReplicationManager replicationManager)
                     $"FULLRESYNC {serverConfig.ReplicaConfig.ReplicationId} " +
                     $"{serverConfig.ReplicaConfig.ReplicationOffset}");
             }
-            
+
             case "WAIT":
             {
                 if (command.Arguments.Length < 2 ||
@@ -665,10 +664,11 @@ public class CommandHandler(ReplicationManager replicationManager)
             .Where(e => e.Id.TimeStamp == timestamp)
             .ToList();
 
-        
         if (entriesWithSameTimestamp.Count == 0)
         {
-            return timestamp == 0 ? new StreamId(timestamp, 1) : new StreamId(timestamp, 0);
+            return timestamp == 0
+                ? new StreamId(timestamp, 1)
+                : new StreamId(timestamp, 0);
         }
 
         long nextSequence = entriesWithSameTimestamp.Max(e => e.Id.Sequence) + 1;
@@ -680,9 +680,7 @@ public class CommandHandler(ReplicationManager replicationManager)
         if (_store.TryGetValue(listKey, out var redisValue))
         {
             if (redisValue is RedisList list)
-            {
                 return list;
-            }
 
             throw new InvalidOperationException("WRONGTYPE");
         }
@@ -692,8 +690,7 @@ public class CommandHandler(ReplicationManager replicationManager)
         return listValue;
     }
 
-    private static (string Key, string[] Values)
-        GetKeyAndValues(RedisCommand command)
+    private static (string Key, string[] Values) GetKeyAndValues(RedisCommand command)
     {
         return (command.Arguments[0], command.Arguments.Skip(1).ToArray());
     }
@@ -702,7 +699,8 @@ public class CommandHandler(ReplicationManager replicationManager)
     {
         if (_waitingQueue.TryGetValue(key, out var queue))
         {
-            var newQueue = new ConcurrentQueue<WaitingClient>(queue.Where(w => w != waiter));
+            var newQueue = new ConcurrentQueue<WaitingClient>(
+                queue.Where(w => w != waiter));
             _waitingQueue[key] = newQueue;
         }
     }
@@ -728,15 +726,13 @@ public class CommandHandler(ReplicationManager replicationManager)
         }
     }
 
-    
     private static StreamId GenerateStreamId()
     {
         long timestamp = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-        long sequence = 0; // For simplicity, we can keep this as 0. In a real implementation, we would increment this for each entry added in the same millisecond.
+        long sequence = 0;
         return new StreamId(timestamp, sequence);
     }
 
-    
     private static StreamId ParseStreamId(string id)
     {
         var parts = id.Split('-');
@@ -745,23 +741,21 @@ public class CommandHandler(ReplicationManager replicationManager)
         return new StreamId(timestamp, sequence);
     }
 
-    
     private static StreamId ParseRangeId(string id, bool isStart)
     {
         if (id == "-")
-        {
-            return isStart ? new StreamId(0, 0) : new StreamId(long.MaxValue, long.MaxValue);
-        }
+            return isStart
+                ? new StreamId(0, 0)
+                : new StreamId(long.MaxValue, long.MaxValue);
 
         if (id == "+")
-        {
-            return isStart ? new StreamId(long.MinValue, long.MinValue) : new StreamId(long.MaxValue, long.MaxValue);
-        }
+            return isStart
+                ? new StreamId(long.MinValue, long.MinValue)
+                : new StreamId(long.MaxValue, long.MaxValue);
 
         var parts = id.Split('-');
-        
-        var timestampPart = long.Parse(parts[0]);
-        
+        long timestampPart = long.Parse(parts[0]);
+
         if (parts.Length == 2)
             return new StreamId(timestampPart, long.Parse(parts[1]));
 
@@ -781,31 +775,25 @@ public class CommandHandler(ReplicationManager replicationManager)
                 if (_store.TryGetValue(streamNames[i], out var streamValue) &&
                     streamValue is RedisStream strm)
                 {
-                    if (strm.Entries.Count > 0)
-                    {
-                        ids[i] = strm.Entries[^1].Id.ToString(); // Get the last entry's ID
-                    }
-                    else
-                    {
-                        ids[i] = "0-0"; // If the stream is empty, use "0-0" as the last ID
-                    }
+                    ids[i] = strm.Entries.Count > 0
+                        ? strm.Entries[^1].Id.ToString()
+                        : "0-0";
                 }
             }
-            string streamKey = streamNames[i];
-            string lastId = ids[i];
 
-            if (!_store.TryGetValue(streamKey, out var redisValue) || redisValue is not RedisStream stream)
+            if (!_store.TryGetValue(streamNames[i], out var redisValue) ||
+                redisValue is not RedisStream stream)
             {
                 continue;
             }
 
-            StreamId lastStreamId = ParseStreamId(lastId);
+            StreamId lastStreamId = ParseStreamId(ids[i]);
             var entriesAfterLastId = stream.Entries
                 .Where(entry => entry.Id.CompareTo(lastStreamId) > 0)
                 .ToList();
 
             if (entriesAfterLastId.Count > 0)
-                resultEntries.Add(new StreamReadResult(streamKey, entriesAfterLastId));
+                resultEntries.Add(new StreamReadResult(streamNames[i], entriesAfterLastId));
         }
 
         return resultEntries;
@@ -818,3 +806,6 @@ public class CommandHandler(ReplicationManager replicationManager)
         clientContext.WatchedKeys.Clear();
     }
 }
+
+
+
