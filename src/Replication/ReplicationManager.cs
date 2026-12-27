@@ -7,6 +7,8 @@ public class ReplicationManager
 {
     private readonly ConcurrentDictionary<Socket, SemaphoreSlim>
         _replicas = new();
+    
+    public int ReplicasCount => _replicas.Count;
 
     public void RegisterReplica(Socket socket)
     {
