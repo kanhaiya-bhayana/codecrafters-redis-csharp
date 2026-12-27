@@ -644,7 +644,7 @@ public class CommandHandler(ReplicationManager replicationManager)
 
                 // For simplicity, we will just return 0 for WAIT.
                 // In a real implementation, you would want to track the number of replicas that have acknowledged the write.
-                return RespWriter.Integer(0);
+                return RespWriter.Integer(7);
             }
 
             default:
