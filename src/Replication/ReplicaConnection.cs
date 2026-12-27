@@ -58,6 +58,8 @@ public static class ReplicaConnection
                 command.Arguments[0].Equals("GETACK", StringComparison.OrdinalIgnoreCase) &&
                 command.Arguments[1].Equals("*", StringComparison.Ordinal))
             {
+                serverConfig.ReplicaConfig.ReplicationOffset += bytesRead;
+
                 long offset = serverConfig.ReplicaConfig.ReplicationOffset;
                 await stream.WriteAsync(RespCommandEncoder.EncodeCommand([
                     "REPLCONF", "ACK", offset.ToString(CultureInfo.InvariantCulture)]));
