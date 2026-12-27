@@ -18,31 +18,42 @@ public static class ClientHandler
         try
         {
             byte[] buffer = new byte[4096];
+            var pending = new List<byte>();
             var context = new ClientContext();
+
             while (true)
             {
                 int bytesRead = client.Receive(buffer);
                 if (bytesRead == 0)
-                {
-                    // Console.WriteLine($"Connection closed for Thread: {Task.CurrentId}");
                     break;
-                }
-                // Console.WriteLine($" Curr Thread: {Task.CurrentId}");
-                string request = Encoding.UTF8.GetString(buffer, 0, bytesRead);
-                
-                RedisCommand command = RespParser.Parse(request);
-                
-                if (command.Name.Equals("PSYNC", StringComparison.OrdinalIgnoreCase))
+
+                pending.AddRange(buffer.AsSpan(0, bytesRead).ToArray());
+
+                while (TryReadCompleteRespRequest(pending, out string request, out int consumed))
                 {
-                    await SendFullResyncAsync(client, serverConfig);
+                    pending.RemoveRange(0, consumed);
 
-                    replicationManager.RegisterReplica(client);
+                    RedisCommand command = RespParser.Parse(request);
 
-                    continue;
+                    if (command.Name.Equals("PSYNC", StringComparison.OrdinalIgnoreCase))
+                    {
+                        await SendFullResyncAsync(client, serverConfig);
+                        replicationManager.RegisterReplica(client);
+                        continue;
+                    }
+
+                    if (command.Name.Equals("REPLCONF", StringComparison.OrdinalIgnoreCase) &&
+                        command.Arguments.Length >= 2 &&
+                        command.Arguments[0].Equals("ACK", StringComparison.OrdinalIgnoreCase) &&
+                        long.TryParse(command.Arguments[1], out long replicaOffset))
+                    {
+                        replicationManager.UpdateReplicaOffset(client, replicaOffset);
+                        continue;
+                    }
+
+                    string response = await commandHandler.ExecuteAsync(request, context, serverConfig);
+                    client.Send(Encoding.UTF8.GetBytes(response));
                 }
-                string response = await commandHandler.ExecuteAsync(request, context, serverConfig);
-                
-                client.Send(Encoding.UTF8.GetBytes(response));
             }
         }
         catch (SocketException ex) when (
@@ -100,5 +111,67 @@ public static class ClientHandler
                 throw new IOException("Socket closed while sending replication data.");
             sent += count;
         }
+    }
+
+    private static bool TryReadCompleteRespRequest(List<byte> pending, out string request, out int consumed)
+    {
+        request = string.Empty;
+        consumed = 0;
+
+        if (pending.Count == 0)
+            return false;
+
+        int arrayHeaderEnd = FindCrlf(pending, 0);
+        if (arrayHeaderEnd < 0)
+            return false;
+
+        string arrayHeader = Encoding.ASCII.GetString(pending.ToArray(), 0, arrayHeaderEnd);
+        if (!arrayHeader.StartsWith('*') ||
+            !int.TryParse(arrayHeader.AsSpan(1), out int count))
+        {
+            return false;
+        }
+
+        int position = arrayHeaderEnd + 2;
+
+        for (int i = 0; i < count; i++)
+        {
+            if (position >= pending.Count)
+                return false;
+
+            int bulkHeaderEnd = FindCrlf(pending, position);
+            if (bulkHeaderEnd < 0)
+                return false;
+
+            string bulkHeader = Encoding.ASCII.GetString(
+                pending.ToArray(), position, bulkHeaderEnd - position);
+
+            if (!bulkHeader.StartsWith('$') ||
+                !int.TryParse(bulkHeader.AsSpan(1), out int length))
+            {
+                return false;
+            }
+
+            position = bulkHeaderEnd + 2;
+            if (position + length + 2 > pending.Count)
+                return false;
+
+            position += length + 2;
+        }
+
+        consumed = position;
+        request = Encoding.UTF8.GetString(pending.ToArray(), 0, consumed);
+        return true;
+    }
+
+    private static int FindCrlf(List<byte> bytes, int startIndex)
+    {
+        for (int i = startIndex; i < bytes.Count - 1; i++)
+        {
+            if (bytes[i] == '\r' && bytes[i + 1] == '\n')
+                return i;
+        }
+
+        return -1;
     }
 }

@@ -41,6 +41,7 @@ public class CommandHandler(ReplicationManager replicationManager)
     }
 
     private static bool IsWriteCommand(string commandName) =>
+        commandName.Equals("PING", StringComparison.OrdinalIgnoreCase) ||
         commandName.Equals("SET", StringComparison.OrdinalIgnoreCase) ||
         commandName.Equals("INCR", StringComparison.OrdinalIgnoreCase) ||
         commandName.Equals("RPUSH", StringComparison.OrdinalIgnoreCase) ||
@@ -639,12 +640,18 @@ public class CommandHandler(ReplicationManager replicationManager)
             
             case "WAIT":
             {
-                int numReplicas = int.Parse(command.Arguments[0]);
-                int timeout = int.Parse(command.Arguments[1]);
+                if (command.Arguments.Length < 2 ||
+                    !int.TryParse(command.Arguments[0], out int requiredReplicas) ||
+                    !int.TryParse(command.Arguments[1], out int timeoutMilliseconds))
+                {
+                    return RespWriter.Error("ERR wrong number of arguments for 'wait' command");
+                }
 
-                // For simplicity, we will just return 0 for WAIT.
-                // In a real implementation, you would want to track the number of replicas that have acknowledged the write.
-                return RespWriter.Integer(replicationManager.ReplicasCount);
+                int acknowledged = await replicationManager.WaitForAcknowledgementsAsync(
+                    requiredReplicas,
+                    timeoutMilliseconds);
+
+                return RespWriter.Integer(acknowledged);
             }
 
             default:
