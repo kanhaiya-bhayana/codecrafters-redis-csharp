@@ -41,7 +41,6 @@ public class CommandHandler(ReplicationManager replicationManager)
     }
 
     private static bool IsWriteCommand(string commandName) =>
-        commandName.Equals("PING", StringComparison.OrdinalIgnoreCase) ||
         commandName.Equals("SET", StringComparison.OrdinalIgnoreCase) ||
         commandName.Equals("INCR", StringComparison.OrdinalIgnoreCase) ||
         commandName.Equals("RPUSH", StringComparison.OrdinalIgnoreCase) ||
@@ -807,6 +806,10 @@ public class CommandHandler(ReplicationManager replicationManager)
         clientContext.WatchedKeys.Clear();
     }
 }
+
+
+
+
 
 
 
